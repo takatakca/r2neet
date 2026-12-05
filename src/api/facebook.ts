@@ -1,4 +1,5 @@
 import express, { Router, type Request, type Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import {
   bookingReply,
@@ -11,11 +12,13 @@ import {
 } from '../integrations/facebook.js';
 
 const REPLY_EVERY_MS = 24 * 3600_000;
+const LEAD_LEASE_MS = 30_000;
+const MAX_LEAD_ATTEMPTS = 3;
 
 /** Short, token-free reason kept on the row for staff. */
 function reason(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
-  return m.replace(/[A-Za-z0-9_-]{40,}/g, '***').slice(0, 200);
+  return /^Facebook Graph error \d{1,6}$/.test(m) ? m : 'Facebook follow-up could not be confirmed.';
 }
 
 /**
@@ -26,6 +29,7 @@ export class FacebookRequestService {
   private inFlight = new Set<Promise<void>>();
   /** Follow-ups run one after another: two quick messages from one person get one answer. */
   private chain: Promise<void> = Promise.resolve();
+  private recovery: Promise<void> | null = null;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -51,8 +55,9 @@ export class FacebookRequestService {
                   externalId,
                   senderPsid: ev.psid,
                   message: ev.text,
-                  receivedAt: ev.receivedAt,
-                  replyStatus: this.graph ? 'NONE' : 'NOT_CONFIGURED',
+                  receivedAt: ev.receivedAt ?? this.now(),
+                  replyStatus: !ev.receivedAt ? 'SKIPPED' : this.graph ? 'NONE' : 'NOT_CONFIGURED',
+                  lastError: !ev.receivedAt ? 'The message timestamp could not be verified. Staff follow-up required.' : null,
                 }
               : {
                   channel: 'LEAD_AD',
@@ -62,7 +67,7 @@ export class FacebookRequestService {
                   message: 'Formulaire Facebook / Facebook lead form',
                   receivedAt: ev.receivedAt,
                   replyStatus: 'SKIPPED',
-                  detailStatus: this.graph ? 'PENDING' : 'FAILED',
+                  detailStatus: 'PENDING',
                   lastError: this.graph ? null : 'FACEBOOK_PAGE_ACCESS_TOKEN is not set.',
                 },
         });
@@ -91,45 +96,114 @@ export class FacebookRequestService {
     while (this.inFlight.size) await Promise.all([...this.inFlight]);
   }
 
+  /** Recover committed work even if the process died after acknowledging the webhook. */
+  recoverPending(): Promise<void> {
+    if (!this.graph) return Promise.resolve();
+    // Repeated timer ticks and shutdown must wait for the same active scan.
+    if (this.recovery) return this.recovery;
+    this.recovery = (async () => {
+      const at = this.now();
+      const rows = await this.prisma.facebookServiceRequest.findMany({
+        where: {
+          OR: [
+            { channel: 'MESSENGER', replyStatus: { in: ['NONE', 'NOT_CONFIGURED'] } },
+            { channel: 'LEAD_AD', detailStatus: { in: ['PENDING', 'PROCESSING'] },
+              OR: [{ detailNextAttemptAt: null }, { detailNextAttemptAt: { lte: at } }] },
+          ],
+        },
+        orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+        take: 100,
+        select: { id: true },
+      });
+      this.followUp(rows.map(row => row.id));
+      await this.idle();
+    })().finally(() => { this.recovery = null; });
+    return this.recovery;
+  }
+
+  /** Commit the one-per-day reservation BEFORE making the non-idempotent send. */
+  private async reserveReply(id: string): Promise<string | null> {
+    return this.prisma.$transaction(async tx => {
+      const row = await tx.facebookServiceRequest.findUnique({ where: { id } });
+      if (!row?.senderPsid || !['NONE', 'NOT_CONFIGURED'].includes(row.replyStatus)) return null;
+      // The lock is shared by every process, not just this service's Promise chain.
+      const key = `r2nette:facebook:${row.pageId}:${row.senderPsid}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+      const current = await tx.facebookServiceRequest.findUniqueOrThrow({ where: { id } });
+      if (!['NONE', 'NOT_CONFIGURED'].includes(current.replyStatus)) return null;
+      const at = this.now();
+      const cutoff = new Date(at.getTime() - REPLY_EVERY_MS);
+      // Delayed deliveries/recovery must not open a new 24-hour messaging window.
+      if (current.receivedAt <= cutoff || current.receivedAt.getTime() > at.getTime() + 300_000) {
+        await tx.facebookServiceRequest.update({ where: { id }, data: { replyStatus: 'SKIPPED', lastError: 'The reply window has expired or could not be verified. Staff follow-up required.' } });
+        return null;
+      }
+      const recent = await tx.facebookServiceRequest.count({
+        where: { pageId: row.pageId, senderPsid: row.senderPsid,
+          replyStatus: { in: ['SENDING', 'SENT', 'UNKNOWN', 'FAILED'] }, repliedAt: { gt: cutoff } },
+      });
+      if (recent > 0) {
+        await tx.facebookServiceRequest.update({ where: { id }, data: { replyStatus: 'SKIPPED' } });
+        return null;
+      }
+      await tx.facebookServiceRequest.update({
+        where: { id }, data: { replyStatus: 'SENDING', repliedAt: at, lastError: 'Send reserved; if interrupted, check Messenger before any manual reply.' },
+      });
+      return row.senderPsid;
+    });
+  }
+
+  /** Lead reads are safe to retry; a lease token fences an expired worker's result. */
+  private async readLead(id: string): Promise<void> {
+    const at = this.now();
+    const row = await this.prisma.facebookServiceRequest.findUniqueOrThrow({ where: { id } });
+    if (!['PENDING', 'PROCESSING'].includes(row.detailStatus) || (row.detailNextAttemptAt && row.detailNextAttemptAt > at)) return;
+    if (row.detailAttempts >= MAX_LEAD_ATTEMPTS) {
+      await this.prisma.facebookServiceRequest.updateMany({
+        where: { id, detailStatus: row.detailStatus, detailAttempts: row.detailAttempts, detailLeaseToken: row.detailLeaseToken },
+        data: { detailStatus: 'FAILED', detailLeaseToken: null, lastError: 'Lead read could not be confirmed after three attempts. Staff review required.' },
+      });
+      return;
+    }
+    const token = randomUUID();
+    const claimed = await this.prisma.facebookServiceRequest.updateMany({
+      where: { id, detailStatus: row.detailStatus, detailAttempts: row.detailAttempts, detailLeaseToken: row.detailLeaseToken,
+        OR: [{ detailNextAttemptAt: null }, { detailNextAttemptAt: { lte: at } }] },
+      data: { detailStatus: 'PROCESSING', detailLeaseToken: token, detailAttempts: { increment: 1 }, detailNextAttemptAt: new Date(at.getTime() + LEAD_LEASE_MS) },
+    });
+    if (claimed.count !== 1) return;
+    try {
+      const d = await this.graph!.readLead(row.externalId.replace(/^lead:/, ''));
+      await this.prisma.facebookServiceRequest.updateMany({
+        where: { id, detailLeaseToken: token, detailStatus: 'PROCESSING' },
+        data: { contactName: d.contactName, email: d.email, phone: d.phone, message: d.message, detailStatus: 'READ', detailLeaseToken: null, detailNextAttemptAt: null, lastError: null },
+      });
+    } catch (e) {
+      await this.prisma.facebookServiceRequest.updateMany({
+        where: { id, detailLeaseToken: token, detailStatus: 'PROCESSING' },
+        data: { detailStatus: row.detailAttempts + 1 >= MAX_LEAD_ATTEMPTS ? 'FAILED' : 'PENDING', detailLeaseToken: null,
+          detailNextAttemptAt: new Date(this.now().getTime() + 30_000 * 2 ** row.detailAttempts), lastError: reason(e) },
+      });
+    }
+  }
+
   private async runFollowUp(ids: string[]): Promise<void> {
     const graph = this.graph!;
     const rows = await this.prisma.facebookServiceRequest.findMany({ where: { id: { in: ids } }, orderBy: { receivedAt: 'asc' } });
-    const answered = new Set<string>();
     for (const row of rows) {
-      if (row.channel === 'LEAD_AD' && row.detailStatus === 'PENDING') {
-        const leadgenId = row.externalId.replace(/^lead:/, '');
-        try {
-          const d = await graph.readLead(leadgenId);
-          await this.prisma.facebookServiceRequest.update({
-            where: { id: row.id },
-            data: { contactName: d.contactName, email: d.email, phone: d.phone, message: d.message, detailStatus: 'READ', lastError: null },
-          });
-        } catch (e) {
-          await this.prisma.facebookServiceRequest.update({ where: { id: row.id }, data: { detailStatus: 'FAILED', lastError: reason(e) } });
-        }
+      if (row.channel === 'LEAD_AD') {
+        await this.readLead(row.id);
         continue;
       }
-      if (row.channel !== 'MESSENGER' || row.replyStatus !== 'NONE' || !row.senderPsid) continue;
-      // One automatic answer per person per day; staff answer the rest.
-      const recent =
-        answered.has(row.senderPsid) ||
-        (await this.prisma.facebookServiceRequest.count({
-          where: {
-            senderPsid: row.senderPsid,
-            replyStatus: 'SENT',
-            repliedAt: { gt: new Date(this.now().getTime() - REPLY_EVERY_MS) },
-          },
-        })) > 0;
-      if (recent) {
-        await this.prisma.facebookServiceRequest.update({ where: { id: row.id }, data: { replyStatus: 'SKIPPED' } });
-        continue;
-      }
-      answered.add(row.senderPsid);
+      if (row.channel !== 'MESSENGER') continue;
+      const psid = await this.reserveReply(row.id);
+      if (!psid) continue;
       try {
-        await graph.sendMessage(row.senderPsid, bookingReply(this.publicUrl));
-        await this.prisma.facebookServiceRequest.update({ where: { id: row.id }, data: { replyStatus: 'SENT', repliedAt: this.now(), lastError: null } });
+        await graph.sendMessage(psid, bookingReply(this.publicUrl));
+        await this.prisma.facebookServiceRequest.update({ where: { id: row.id }, data: { replyStatus: 'SENT', lastError: null } });
       } catch (e) {
-        await this.prisma.facebookServiceRequest.update({ where: { id: row.id }, data: { replyStatus: 'FAILED', lastError: reason(e) } });
+        // A lost response can follow an accepted send. NEVER resend automatically.
+        await this.prisma.facebookServiceRequest.update({ where: { id: row.id }, data: { replyStatus: 'UNKNOWN', lastError: reason(e) } });
       }
     }
   }

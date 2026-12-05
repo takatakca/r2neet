@@ -1318,11 +1318,14 @@ model FacebookServiceRequest {
   leadFormId   String?
   /// NEW, CONTACTED, BOOKED or CLOSED.
   status       String   @default("NEW")
-  /// NONE, SENT, SKIPPED, FAILED or NOT_CONFIGURED: the automatic answer in Messenger.
+  /// NONE, NOT_CONFIGURED, SENDING, SENT, SKIPPED or UNKNOWN; a reserved/uncertain send is never retried.
   replyStatus  String   @default("NONE")
   repliedAt    DateTime?
-  /// For a lead: PENDING until its fields are read from Facebook, then READ or FAILED.
+  /// For a lead: PENDING/PROCESSING with a fenced lease, then READ or FAILED after bounded retries.
   detailStatus String   @default("READ")
+  detailAttempts Int    @default(0)
+  detailLeaseToken String?
+  detailNextAttemptAt DateTime?
   lastError    String?
   receivedAt   DateTime
   createdAt    DateTime @default(now())
@@ -1330,4 +1333,7 @@ model FacebookServiceRequest {
 
   @@index([status, createdAt])
   @@index([senderPsid, createdAt])
+  @@index([pageId, senderPsid, repliedAt])
+  @@index([replyStatus, receivedAt])
+  @@index([detailStatus, detailNextAttemptAt])
 }

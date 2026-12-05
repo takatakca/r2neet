@@ -79,7 +79,8 @@ export type FacebookEvent =
       psid: string;
       externalId: string;
       text: string;
-      receivedAt: Date;
+      /** Null means the signed event did not supply a usable messaging-window timestamp. */
+      receivedAt: Date | null;
     }
   | {
       kind: 'LEAD';
@@ -94,11 +95,12 @@ function clip(text: string): string {
   return t.length > MAX_MESSAGE ? t.slice(0, MAX_MESSAGE - 1) + '…' : t;
 }
 
-function when(ms: unknown): Date {
-  const n = typeof ms === 'number' ? ms : Number(ms);
+function when(ms: unknown): Date | null {
+  const n = typeof ms === 'number' ? ms : typeof ms === 'string' && ms.trim() ? Number(ms) : NaN;
   // Lead Ads send seconds, Messenger milliseconds.
-  if (!Number.isFinite(n) || n <= 0) return new Date();
-  return new Date(n < 1e12 ? n * 1000 : n);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const date = new Date(n < 1e12 ? n * 1000 : n);
+  return Number.isFinite(date.getTime()) ? date : null;
 }
 
 const str = (v: unknown): string | null =>
@@ -113,13 +115,13 @@ export function parseFacebookWebhook(body: unknown, pageId: string): FacebookEve
   if (!body || typeof body !== 'object') return events;
   const b = body as { object?: unknown; entry?: unknown };
   if (b.object !== 'page' || !Array.isArray(b.entry)) return events;
-  for (const entry of b.entry.slice(0, 50)) {
+  for (const entry of b.entry) {
     if (!entry || typeof entry !== 'object') continue;
     const e = entry as { id?: unknown; messaging?: unknown; changes?: unknown };
     if (str(e.id) !== pageId) continue;
 
     if (Array.isArray(e.messaging)) {
-      for (const m of e.messaging.slice(0, 100)) {
+      for (const m of e.messaging) {
         const msg = m as {
           sender?: { id?: unknown };
           timestamp?: unknown;
@@ -148,7 +150,7 @@ export function parseFacebookWebhook(body: unknown, pageId: string): FacebookEve
     }
 
     if (Array.isArray(e.changes)) {
-      for (const c of e.changes.slice(0, 100)) {
+      for (const c of e.changes) {
         const change = c as { field?: unknown; value?: { leadgen_id?: unknown; form_id?: unknown; page_id?: unknown; created_time?: unknown } };
         if (change?.field !== 'leadgen' || !change.value) continue;
         const leadgenId = str(change.value.leadgen_id);
@@ -160,7 +162,7 @@ export function parseFacebookWebhook(body: unknown, pageId: string): FacebookEve
           pageId,
           leadgenId,
           formId: str(change.value.form_id),
-          receivedAt: when(change.value.created_time),
+          receivedAt: when(change.value.created_time) ?? new Date(),
         });
       }
     }
@@ -259,17 +261,21 @@ export class LiveFacebookGraph implements FacebookGraph {
   }
 
   async sendMessage(psid: string, text: string): Promise<void> {
-    await this.call('POST', `${encodeURIComponent(this.cfg.pageId)}/messages`, {
+    const receipt = await this.call('POST', `${encodeURIComponent(this.cfg.pageId)}/messages`, {
       recipient: { id: psid },
       messaging_type: 'RESPONSE',
       message: { text },
-    });
+    }) as { recipient_id?: unknown; message_id?: unknown };
+    if (receipt?.recipient_id !== psid || typeof receipt?.message_id !== 'string' || !receipt.message_id) {
+      throw new Error('Facebook send acknowledgement is missing.');
+    }
   }
 
   async readLead(leadgenId: string): Promise<LeadDetails> {
     const json = (await this.call('GET', `${encodeURIComponent(leadgenId)}?fields=field_data,form_id,created_time`)) as {
       field_data?: unknown;
     };
+    if (!Array.isArray(json?.field_data)) throw new Error('Facebook lead acknowledgement is incomplete.');
     return leadDetails(json.field_data);
   }
 
