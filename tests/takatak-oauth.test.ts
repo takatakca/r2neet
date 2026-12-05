@@ -18,7 +18,7 @@ type Row = Record<string, any>;
 
 function setup(opts: { identity?: Partial<TakatakIdentity>; customers?: Row[]; phones?: Row[]; sessions?: Row[]; sessionCustomer?: string | null } = {}) {
   const defaults = { firstName: null, lastName: null, email: null, preferredLocale: 'fr', registrationCompletedAt: null, termsAcceptedAt: null,
-    privacyAcceptedAt: null, marketingConsent: false, marketingConsentUpdatedAt: null, createdAt: at, updatedAt: at };
+    privacyAcceptedAt: null, emailVerifiedAt: null, marketingConsent: false, marketingConsentUpdatedAt: null, createdAt: at, updatedAt: at };
   const customers: Row[] = (opts.customers ?? []).map((c) => ({ ...defaults, ...c }));
   const phones: Row[] = [...(opts.phones ?? [])];
   const sessions: Row[] = [...(opts.sessions ?? [])];
@@ -62,7 +62,11 @@ function setup(opts: { identity?: Partial<TakatakIdentity>; customers?: Row[]; p
       },
       create: async ({ data }: any) => { phones.push({ id: `phone-${phones.length + 1}`, createdAt: at, ...data }); return data; },
     },
-    takatakSyncEvent: { upsert: async ({ create }: any) => { syncEvents.push(create); return create; } },
+    takatakSyncEvent: {
+      findMany: async () => [],
+      updateMany: async () => ({ count: 0 }),
+      upsert: async ({ create }: any) => { syncEvents.push(create); return create; },
+    },
   };
   prisma.$transaction = async (fn: any) => fn(prisma);
 
