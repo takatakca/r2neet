@@ -25,11 +25,10 @@ Deploy #38950594071 for SHA `7d03a38522d82a45760aeb69e584d468128fad52` FAILED on
 
 ## Last verified Contabo release
 
-- Actual deployed immutable image SHA: `56cde1b6ddd98be1cb146c9d33fff3d91ca6d51d`.
-- [Main CI #38854383066](https://github.com/takatakca/r2neet/actions/runs/38854383066): completed SUCCESS.
-- [Deploy #38854525800](https://github.com/takatakca/r2neet/actions/runs/38854525800): **non-skipped VPS roll** succeeded, with `/healthz ok`, `/readyz ok` and `Deploy verified for commit 56cde1b6ddd98be1cb146c9d33fff3d91ca6d51d`.
-- Previous proven code rollouts: [PR #34 release #38853464615](https://github.com/takatakca/r2neet/actions/runs/38853464615) `02b0653c`; [PR #35 release #38853994829](https://github.com/takatakca/r2neet/actions/runs/38853994829) `46fa61d3`; PR #36 is included in latest image.
-- **Documentation-only closure pushes after this snapshot require a separate main CI and non-skipped Deploy check before calling the new SHA deployed.** Source commit and currently running image need not share SHA while CI/roll is in flight.
+- Actual deployed immutable image SHA: `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`.
+- [Main CI #47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239): completed SUCCESS on the exact SHA.
+- [Deploy #47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076): completed SUCCESS; the job's `Roll the VPS to that image` step succeeded for the exact main SHA. Public `/healthz` and `/readyz` were not independently re-read during this review.
+- This supersedes the historical October release references below; retain those run records as history, not as the current deployed SHA.
 
 ## Real environment and release rules
 
@@ -42,13 +41,13 @@ GitHub `main` triggers CI and then SHA-tagged Docker Compose Deploy on the Conta
 
 ## Latest verified handoff closure
 
-The docs closure commit `1a8de4abe8bf24dc0e5742070590d1fd974efe9b` also passed [CI #38855018334](https://github.com/takatakca/r2neet/actions/runs/38855018334) and **non-skipped** [Deploy #38855160513](https://github.com/takatakca/r2neet/actions/runs/38855160513), including `/healthz ok`, `/readyz ok` and exact SHA log. This is the latest proven running image before the streaming-upload PR.
+The December 5 main release `e377fd2e426f23ba28157dbd7dfc3508ba27da6b` passed [CI #47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) and [Deploy #47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076), including a successful VPS roll step. The public health probes were not independently re-read during this review.
 
 Pending branch `chatgpt/s3-stream-upload-20261016`: two-pass streaming SHA-256 + signed S3 PUT removes full dump allocation and guards >5 GiB single PUT requests. PR CI, merge and non-skipped VPS roll are still required; never call provider backups operational based only on unit tests.
 
 ## Known missing production configuration
 
-The newest deploy still warns: Stripe cards and signed webhook, Twilio Voice/SMS, Maps, dispatch origin, off-host S3 backup and alert webhook have no protected production configuration. Source code defaults to safe degraded behavior. Real S3 restore and alert receipt NOT verified. Real Stripe payment, OTP, authenticated customer/crew workflows NOT verified. Issue [#25](https://github.com/takatakca/r2neet/issues/25) owns acceptance. Keep TAKATAK event synchronization **disabled** while receiver PR #175 remains unverified. Protected secrets must not enter source, logs, or chat.
+The newest deploy still warns: Stripe cards and signed webhook, Twilio Voice/SMS, Maps, dispatch origin, off-host S3 backup and alert webhook have no protected production configuration. Source code defaults to safe degraded behavior. Real S3 restore and alert receipt NOT verified. Real Stripe payment, OTP delivery and full customer/crew booking workflows remain unverified; email-code/password authentication, TAKATAK consent and customer account access passed live browser acceptance on 2026-11-13, while live Google sign-in remains unverified and phone sign-in is intentionally disabled. Issue [#25](https://github.com/takatakca/r2neet/issues/25) owns the remaining acceptance. TAKATAK receiver PR #175 is merged and its route/HMAC verifier are present in the live V1 production SHA `9f5ead944c27470d872ff144fb4e08102922aaa3`, verified by [run #47577798519](https://github.com/takatakca/takatak-v1/actions/runs/47577798519). Runtime `R2NETTE_SYNC_ENABLED`, client ID, webhook secret and positive/negative/tenant/idempotency acceptance remain unverified. Keep TAKATAK event synchronization **disabled** until those checks pass. Protected secrets must not enter source, logs, or chat.
 
 ## Disaster recovery
 

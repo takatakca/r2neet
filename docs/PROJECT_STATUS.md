@@ -2,9 +2,7 @@
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
-Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).
-
-Suite : CI exacte, intégration de la correction à #69 puis candidat complet vers main; après publication, recevoir le vrai Roll et le SHA public. La connexion Meta, les clés Stripe live et les parcours réels restent à certifier. Aucun message ou paiement réel créé par cette revue.
+Les PR #70 (correctif de fiabilité) et #69 (intégration Facebook) sont fusionnées. R2NETTE `main` est maintenant `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; [CI #47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) et [Deploy #47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) ont réussi, y compris l'étape Roll VPS. Les sondes HTTP publiques n'ont pas été relues indépendamment dans cette reprise. [Preuves Facebook et limites](FACEBOOK-RELIABILITY-2026-12-05.md). La connexion Meta, les clés Stripe live et les parcours fournisseurs réels restent à certifier; aucun message ni paiement réel n'a été créé par cette revue.
 
 ## 2026-10-29 — Codex — assistant OpenAI : parcours premium (branche, non déployé)
 
@@ -41,13 +39,13 @@ Disk cleanup hotfix PR #39 merged at `deb7dd2680e1e0f8ae8a59e6a99d7c2576936c52` 
 
 `chatgpt/s3-stream-upload-20261016` replaces the in-memory `readFileSync` backup upload with SHA-256 hashing in a bounded read stream followed by a signed stream PUT; files above the S3 5 GiB single-operation limit fail safely. New `tests/object-storage-stream.test.ts` covers request signature equivalence, streamed bytes, upload errors, and oversized file rejection. This is pending PR CI, merge, and release verification. No real off-host destination has been configured by the change.
 
-The last verified main release is **`1a8de4abe8bf24dc0e5742070590d1fd974efe9b`**, supported by [CI #38855018334](https://github.com/takatakca/r2neet/actions/runs/38855018334) and [non-skipped Deploy #38855160513](https://github.com/takatakca/r2neet/actions/runs/38855160513) with both health probes and exact SHA proof.
+The last verified main release is **`e377fd2e426f23ba28157dbd7dfc3508ba27da6b`** (CI #47575639239; Deploy #47575815076; successful VPS roll step). Public health probes were not independently re-read during this review.
 
 ## Operational blockers — no false successes
 
-[Issue #25](https://github.com/takatakca/r2neet/issues/25) remains open. Latest deployment still explicitly warns that Stripe live keys and signed webhook, Twilio Voice/SMS, Google Maps, dispatch origin, S3 off-host storage, and signed alert webhook are NOT configured. Phone/Google login, real card payments, off-host restore with matching encryption key, worker receipt monitoring, alert delivery and full customer/staff booking acceptance remain unproven. Integrations present in code are not evidence of activation.
+[Issue #25](https://github.com/takatakca/r2neet/issues/25) remains open. Latest deployment still warns that Stripe live keys and signed webhook, Twilio Voice/SMS, Google Maps, dispatch origin, S3 off-host storage, and signed alert webhook are NOT configured. Email-code/password sign-in, TAKATAK consent and customer account access passed live browser acceptance on 2026-11-13; live Google sign-in remains unverified and phone sign-in is intentionally disabled. Real card payments, off-host restore with matching encryption key, worker receipt monitoring, alert delivery and full customer/staff booking acceptance remain unproven. Integrations present in code are not evidence of activation.
 
-The TAKATAK central identity receiver [PR #175](https://github.com/takatakca/takatak-v1/pull/175) was open at last check; keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until deployed HMAC/tenant testing passes. R2NETTE keeps independent UI and tenant boundaries.
+The TAKATAK central identity receiver [PR #175](https://github.com/takatakca/takatak-v1/pull/175) merged on 2026-10-16. Its route and HMAC verifier are present in the live V1 production SHA `9f5ead944c27470d872ff144fb4e08102922aaa3`, independently verified by [run #47577798519](https://github.com/takatakca/takatak-v1/actions/runs/47577798519). Runtime `R2NETTE_SYNC_ENABLED`, client ID, webhook secret and valid/invalid signed-event acceptance remain unverified; keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until runtime 503/401/200 behavior, tenant isolation and idempotency pass. R2NETTE [PR #71](https://github.com/takatakca/r2neet/pull/71) corrects verified-email proof and safely refreshes never-attempted pending profile events; CI #47581086842 passed 961 tests and 34 invariants. The read-only legacy identity preflight must return zero rows before activation; any attempted stale event requires V1-side reconciliation. R2NETTE keeps independent UI and tenant boundaries.
 
 ## Canonical next step
 
