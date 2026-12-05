@@ -71,7 +71,6 @@ let holdTimer: ReturnType<typeof setInterval> | null = null;
 let addrSession: string | null = null;
 let suggestTimer: ReturnType<typeof setTimeout> | null = null;
 let paymentCfg: PaymentConfig | null = null;
-let phoneRaw = '';
 let verified = false;
 let selectedDay: string | null = null;
 let quoteSeq = 0;
@@ -91,19 +90,8 @@ const STEPS = [
   'confirmation',
 ] as const;
 
-/* Four phases the customer perceives, regardless of internal steps. */
-const PHASE: Record<string, 'CLEAN' | 'HOME' | 'TIME' | 'CONFIRM'> = {
-  service: 'CLEAN',
-  welcome: 'CLEAN',
-  property: 'HOME',
-  products: 'CLEAN',
-  frequency: 'CLEAN',
-  address: 'HOME',
-  slots: 'TIME',
-  details: 'CONFIRM',
-  checkout: 'CONFIRM',
-  confirmation: 'CONFIRM',
-};
+/** Furthest step reached (index in STEPS): later tabs stay locked until the customer gets there. */
+let furthestStep = 0;
 
 const $ = (id: string) => document.getElementById(id);
 
@@ -287,6 +275,18 @@ const FAMILIES = [
   { id: 'cat_other', key: 'fam.other', sub: 'fam.otherSub', art: 'other' },
 ];
 
+/*
+ * Claude (Anthropic) · 2026-11-12 — accordion on narrow screens.
+ * When the three cards are stacked (up to 860 px), the crew-and-time options
+ * of a service open right under their own card, one family at a time; tapping
+ * the open card closes it. Wider screens keep the cards in a row with the
+ * options below them.
+ */
+const stackedQuery = window.matchMedia('(max-width: 860px)');
+/** undefined: follow the family already chosen (draft, deep link); null: all closed. */
+let openFamilyId: string | null | undefined;
+const openId = (): string | null => (openFamilyId === undefined ? S.familyId ?? null : openFamilyId);
+
 function renderFamilies(): void {
   const box = $('families');
   if (!box) return;
@@ -296,58 +296,58 @@ function renderFamilies(): void {
     deep: '/assets/services/deep.jpg',
     other: '/assets/services/specialty.jpg',
   };
+  const stacked = stackedQuery.matches;
+  const open = stacked ? openId() : S.familyId ?? null;
 
   box.innerHTML = FAMILIES.map((family) => {
-    const image =
-      imageByFamily[family.art] ??
-      '/assets/services/specialty.jpg';
+    const image = imageByFamily[family.art] ?? '/assets/services/specialty.jpg';
+    const isOpen = open === family.id;
+    const panelId = `family-panel-${family.id}`;
 
     return `
-      <button
-        type="button"
-        class="landing-service-card"
-        data-action="pick-family"
-        data-family="${esc(family.id)}"
-        aria-pressed="${S.familyId === family.id}"
-      >
-        <span
-          class="landing-service-photo"
-          style="background-image:url('${image}')"
-          aria-hidden="true"
-        ></span>
+      <div class="family-group${isOpen ? ' open' : ''}">
+        <button
+          type="button"
+          class="landing-service-card"
+          data-action="pick-family"
+          data-family="${esc(family.id)}"
+          aria-expanded="${isOpen}"
+          aria-controls="${stacked ? esc(panelId) : 'serviceOpts'}"
+          aria-pressed="${S.familyId === family.id}"
+        >
+          <span
+            class="landing-service-photo"
+            style="background-image:url('${image}')"
+            aria-hidden="true"
+          ></span>
 
-        <span class="landing-service-content">
-          <span class="landing-service-copy">
-            <strong>${esc(t(family.key))}</strong>
-            <span>${esc(t(family.sub))}</span>
-          </span>
+          <span class="landing-service-content">
+            <span class="landing-service-copy">
+              <strong>${esc(t(family.key))}</strong>
+              <span>${esc(t(family.sub))}</span>
+            </span>
 
-          <span class="landing-service-arrow" aria-hidden="true">
-            →
+            <span class="landing-service-arrow" aria-hidden="true">
+              →
+            </span>
           </span>
-        </span>
-      </button>
+        </button>
+        ${stacked ? `<div class="family-panel" id="${esc(panelId)}" role="region" aria-label="${esc(t(family.key))}"${isOpen ? '' : ' hidden'}></div>` : ''}
+      </div>
     `;
   }).join('');
 
   renderServiceOptions();
 }
 
-function renderServiceOptions(): void {
-  const box = $('serviceOpts');
-  if (!box) return;
-  if (!S.familyId) {
-    box.innerHTML = '';
-    return;
-  }
-  const list = services.filter((s) => s.categoryId === S.familyId);
-  box.innerHTML =
+function serviceOptionsHtml(familyId: string): string {
+  const list = services.filter((s) => s.categoryId === familyId);
+  return (
     `<div class="eyebrow">${esc(t('service.crew'))}</div><div class="opts">` +
     list
       .map((s) => {
         const hrs = s.appointmentDurationMinutes ? s.appointmentDurationMinutes / 60 : null;
         const crew = `${s.requiredStaffCount} ${s.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')}`;
-        const dur = hrs ? ` · ${hrs} ${t('service.hours')}` : '';
         const price =
           s.pricingMode === 'QUOTE_REQUIRED'
             ? `<span class="amt sm">${esc(t('service.quote'))}</span>`
@@ -360,8 +360,47 @@ function renderServiceOptions(): void {
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
-    '</div>';
+    '</div>'
+  );
 }
+
+/**
+ * Scroll so `target` sits just under the bars that stick to the top of the
+ * booking (the dialog header and the phase bar), whose height changes with
+ * the language and the screen. Measured, not assumed.
+ */
+function scrollBelowStickyBars(target: Element): void {
+  const dialog = $('bookingDialog') as HTMLDialogElement | null;
+  const inDialog = Boolean(dialog?.open && dialog.contains(target));
+  let stuck = 0;
+  for (const bar of document.querySelectorAll<HTMLElement>('.booking-dialog-header, .phases')) {
+    const style = getComputedStyle(bar);
+    if (style.position !== 'sticky' || bar.offsetParent === null) continue;
+    stuck = Math.max(stuck, (parseFloat(style.top) || 0) + bar.offsetHeight);
+  }
+  const viewportTop = inDialog ? dialog!.getBoundingClientRect().top : 0;
+  const top = target.getBoundingClientRect().top - (viewportTop + stuck + 16);
+  const behavior: ScrollBehavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  if (inDialog) dialog!.scrollBy({ top, behavior });
+  else window.scrollBy({ top, behavior });
+}
+
+function renderServiceOptions(): void {
+  const box = $('serviceOpts');
+  if (!box) return;
+  if (stackedQuery.matches) {
+    // Narrow: the options live inside the open card's own panel.
+    box.hidden = true;
+    box.innerHTML = '';
+    const open = openId();
+    const panel = open ? document.getElementById(`family-panel-${open}`) : null;
+    if (panel && open) panel.innerHTML = serviceOptionsHtml(open);
+    return;
+  }
+  box.hidden = !S.familyId;
+  box.innerHTML = S.familyId ? serviceOptionsHtml(S.familyId) : '';
+}
+stackedQuery.addEventListener('change', () => renderFamilies());
 
 /* ------------------------------------------------------------------ */
 /* OTP                                                                 */
@@ -371,123 +410,14 @@ function openSheet(html: string): void {
   const body = $('sheetBody');
   const sheet = $('sheet');
   if (!body || !sheet) return;
+  const bookingDialog = $('bookingDialog') as HTMLDialogElement | null;
+  (bookingDialog?.open ? bookingDialog : document.body).append(sheet);
   body.innerHTML = html;
   sheet.classList.add('on');
 }
 const closeSheet = () => $('sheet')?.classList.remove('on');
 
-function openIdentitySheet(): void {
-  openSheet(`<h2>${esc(t('otp.title'))}</h2><p class="s">${esc(t('otp.sub'))}</p>
-    <label class="fl" for="ph">${esc(t('otp.phone'))}</label>
-    <input class="inp" id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="(514) 825-2825">
-    <div class="err" id="phErr" hidden></div>
-    <button class="btn btn-primary full" id="sendBtn" data-action="send-code">${esc(t('otp.send'))}</button>`);
-  const ph = $('ph') as HTMLInputElement;
-  ph.addEventListener('input', () => {
-    ph.value = formatPhoneInput(ph.value);
-  });
-  ph.focus();
-}
-
-async function sendCode(): Promise<void> {
-  const btn = $('sendBtn') as HTMLButtonElement | null;
-  const input = $('ph') as HTMLInputElement | null;
-  if (input) phoneRaw = input.value;
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spin"></span> ${esc(t('otp.sending'))}`;
-  }
-  try {
-    const res = await api.sendCode(phoneRaw);
-    openOtpSheet(res.maskedPhone);
-  } catch (e) {
-    const err = $('phErr');
-    if (err) {
-      err.textContent = translateError(locale, e instanceof ApiError ? e.code : undefined);
-      err.hidden = false;
-    } else showError(e);
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = t('otp.send');
-    }
-  }
-}
-
-function openOtpSheet(masked: string): void {
-  openSheet(`<h2>${esc(t('otp.codeTitle'))}</h2><p class="s">${esc(t('otp.codeSub'))} ${esc(masked)}</p>
-    <div class="otp" id="otp">${[1, 2, 3, 4, 5, 6]
-      .map((i) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit ${i}">`)
-      .join('')}</div>
-    <div class="err" id="otpErr" hidden></div>
-    <div class="ctr"><button class="link" id="resend" disabled></button></div>
-    <div class="ctr"><button class="link" data-action="change-number">${esc(t('otp.changeNumber'))}</button></div>`);
-
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('#otp input'));
-  inputs[0]?.focus();
-  inputs.forEach((inp, i) => {
-    inp.addEventListener('input', () => {
-      inp.value = inp.value.replace(/\D/g, '').slice(0, 1);
-      if (inp.value && i < 5) inputs[i + 1]?.focus();
-      if (inputs.every((x) => x.value)) void verifyCode(inputs.map((x) => x.value).join(''));
-    });
-    inp.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace' && !inp.value && i > 0) inputs[i - 1]?.focus();
-    });
-    inp.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const d = (e.clipboardData?.getData('text') ?? '').replace(/\D/g, '').slice(0, 6);
-      d.split('').forEach((c, k) => {
-        if (inputs[k]) inputs[k]!.value = c;
-      });
-      if (d.length === 6) void verifyCode(d);
-      else inputs[Math.min(d.length, 5)]?.focus();
-    });
-  });
-
-  let left = 30;
-  const rb = $('resend') as HTMLButtonElement;
-  rb.textContent = t('otp.resendIn', { s: left });
-  const iv = setInterval(() => {
-    left--;
-    rb.textContent = left > 0 ? t('otp.resendIn', { s: left }) : t('otp.resend');
-    rb.disabled = left > 0;
-    if (left <= 0) {
-      clearInterval(iv);
-      rb.dataset.action = 'send-code';
-    }
-  }, 1000);
-}
-
-async function verifyCode(code: string): Promise<void> {
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('#otp input'));
-  const err = $('otpErr');
-  inputs.forEach((i) => (i.disabled = true));
-  if (err) err.hidden = true;
-  try {
-    await api.verifyCode(phoneRaw, code);
-    verified = true;
-    closeSheet();
-    try {
-      ctx = await api.context();
-    } catch {
-      /* profile is optional to continue */
-    }
-    renderWelcome();
-    goTo('welcome');
-  } catch (e) {
-    inputs.forEach((i) => {
-      i.disabled = false;
-      i.value = '';
-      i.classList.add('bad');
-    });
-    inputs[0]?.focus();
-    if (err) {
-      err.textContent = translateError(locale, e instanceof ApiError ? e.code : undefined);
-      err.hidden = false;
-    }
-    setTimeout(() => inputs.forEach((i) => i.classList.remove('bad')), 1200);
-  }
-}
+// Phone-code sign-in sheets were removed on 2026-11-12 (owner order: email code and Google only).
 
 function renderWelcome(): void {
   const box = $('welcomeBody');
@@ -781,6 +711,7 @@ async function refreshQuote(): Promise<void> {
     });
     if (seq !== quoteSeq) return;
     quote = res.quote;
+    paymentCfg = null;
     renderLedger();
   } catch (e) {
     showError(e);
@@ -815,7 +746,7 @@ function renderLedger(): void {
   h += `<div class="ln tot"><span class="l">${esc(t('ledger.total'))}</span>
     <span class="v" id="ledgerTotal">${formatMoney(lastTotalCents, locale)}</span></div></div><div class="lf">`;
   h += `<div class="due"><span>${esc(t('checkout.dueToday'))}</span>
-    <span class="mono">${formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale)}</span></div>`;
+    <span class="mono">${paymentCfg?.paymentPolicy ? formatMoney(paymentCfg.amountDueNowCents ?? 0, locale) : '—'}</span></div>`;
   const disc = quote.firstVisit?.appliedDiscount;
   if (disc) h += `<div class="savepill">★ ${formatMoney(disc.amountCents, locale)}</div>`;
   if (quote.subsequentVisitPricingPreview) {
@@ -942,9 +873,7 @@ function renderDetails(): void {
   const c = ctx?.customer;
   const vp = $('verifiedPhone');
   if (vp) {
-    vp.innerHTML = `<strong>✓ ${esc(t('details.verified'))}</strong> ${
-      c?.verifiedPhone ? esc(maskPhoneDisplay(c.verifiedPhone)) : ''
-    }`;
+    vp.textContent = c?.verifiedPhone ? `${t('details.verified')}: ${maskPhoneDisplay(c.verifiedPhone)}` : (locale === 'fr' ? 'Compte connecté par courriel. Téléphone facultatif après paiement.' : 'Signed in by email. Optional phone verification after payment.');
   }
   const nm = $('nm') as HTMLInputElement | null;
   const em = $('em') as HTMLInputElement | null;
@@ -952,6 +881,7 @@ function renderDetails(): void {
     const profileName = [c?.firstName, c?.lastName].filter(Boolean).join(' ');
     nm.value = S.name || profileName;
   }
+  if (em && ctx?.customer.email) em.readOnly = true;
   if (em && !em.value) em.value = S.email || c?.email || '';
   const notes = $('notes') as HTMLTextAreaElement | null;
   if (notes && !notes.value && S.notes) notes.value = S.notes;
@@ -1005,22 +935,33 @@ function bookingServiceDetails() {
   };
 }
 
+function setConfirmDisabled(disabled: boolean): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#confirmBtn, #sticky [data-action="confirm"]')) button.disabled = disabled;
+}
+
 async function renderCheckout(): Promise<void> {
   const area = $('payArea');
   const btn = $('confirmBtn') as HTMLButtonElement | null;
   if (!area || !btn) return;
   btn.textContent = t('checkout.confirm');
-  btn.disabled = false;
+  setConfirmDisabled(true);
 
   try {
-    paymentCfg = await api.paymentConfig();
+    paymentCfg = await api.paymentConfig(undefined, quote?.id);
   } catch {
     paymentCfg = null;
   }
-  const mode = checkoutMode(paymentCfg ?? { configured: false, publishableKey: null, currency: 'CAD' });
+  if (!paymentCfg?.paymentPolicy) {
+    area.textContent = locale === 'fr' ? 'Impossible de vérifier les conditions de paiement. Réessayez avant de confirmer.' : 'Could not verify payment terms. Please retry before confirming.';
+    setConfirmDisabled(true);
+    return;
+  }
+  renderLedger();
+  const mode = checkoutMode(paymentCfg);
 
   if (mode === 'NONE') {
-    area.innerHTML = `<div class="due-hero"><div class="due-amt">${formatMoney(0, locale)}</div>
+    setConfirmDisabled(false);
+    area.innerHTML = `<div class="checkout-total"><span>${esc(locale === 'fr' ? 'Total, taxes incluses' : 'Total, including tax')}</span><b>${formatMoney(paymentCfg.bookingTotalCents ?? quote?.grandTotalCents ?? 0, locale)}</b></div><div class="due-hero"><div class="due-amt">${formatMoney(0, locale)}</div>
       <div class="due-lbl">${esc(t('checkout.dueToday'))}</div>
       <p>${esc(t('checkout.payLaterNote'))}</p></div>`;
     return;
@@ -1028,16 +969,17 @@ async function renderCheckout(): Promise<void> {
   if (mode === 'NOT_CONFIGURED') {
     area.innerHTML = `<div class="note">${esc(t('checkout.notConfigured'))}
       <button class="link" data-action="open-help">${esc(t('concierge.callMe'))}</button></div>`;
-    btn.disabled = true;
+    setConfirmDisabled(true);
     return;
   }
-  area.innerHTML = `<div class="eyebrow">${esc(t('checkout.fastCheckout'))}</div>
-    <div id="stripe-express"></div><div class="orsep">${esc(t('checkout.orPay'))}</div>
-    <div id="stripe-payment"><div class="note">${esc(t('checkout.preparing'))}</div></div>`;
+  setConfirmDisabled(false);
+  area.textContent = locale === 'fr' ? 'Après validation de cette réservation, vous accéderez au paiement sécurisé. Montant exigé : ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale) : 'After confirming this booking, continue to secure payment. Due now: ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale);
 }
 
 async function submitBooking(): Promise<void> {
+  if (bookingResult) { location.assign('/payment?booking=' + encodeURIComponent(bookingResult.id)); return; }
   const btn = $('confirmBtn') as HTMLButtonElement;
+  if (btn.disabled) return;
   const err = $('payErr');
   if (err) err.hidden = true;
   if (!hold || remainingMs(hold.expiresAt) <= 0) {
@@ -1047,7 +989,7 @@ async function submitBooking(): Promise<void> {
     }
     return;
   }
-  btn.disabled = true;
+  setConfirmDisabled(true);
   btn.innerHTML = `<span class="spin"></span> ${esc(t('checkout.confirming'))}`;
   try {
     const res = await api.createBooking(
@@ -1062,6 +1004,8 @@ async function submitBooking(): Promise<void> {
     if (holdTimer) clearInterval(holdTimer);
     clearDraft();
     bookingResult = res.booking;
+    const cfg = await api.paymentConfig(res.booking.id) as PaymentConfig;
+    if (checkoutMode(cfg) !== 'NONE') { location.assign('/payment?booking=' + encodeURIComponent(res.booking.id)); return; }
     renderConfirmation(res.booking);
     goTo('confirmation');
     burst();
@@ -1070,7 +1014,7 @@ async function submitBooking(): Promise<void> {
       err.textContent = translateError(locale, e instanceof ApiError ? e.code : undefined);
       err.hidden = false;
     }
-    btn.disabled = false;
+    setConfirmDisabled(false);
     btn.textContent = t('checkout.confirm');
     if (e instanceof ApiError && (e.code === 'HOLD_EXPIRED' || e.code === 'SLOT_UNAVAILABLE')) {
       backToSlots();
@@ -1162,6 +1106,7 @@ function openHelp(): void {
           `<button class="quick-a" data-action="help-action" data-help="${id}">${esc(t(key))}</button>`,
       )
       .join('')}</div>
+    <a class="quick-a" href="/commercial">${esc(locale === 'fr' ? 'Discuter d’un contrat commercial' : 'Discuss a commercial contract')}</a>
     <div class="note sm">${esc(t('concierge.noAi'))}</div>`);
 }
 
@@ -1296,112 +1241,84 @@ function visibleSteps(): string[] {
 }
 
 function goTo(step: string): void {
+  if (step === 'confirmation' && !bookingResult) return;
   S.step = step as typeof S.step;
   saveDraft(S);
   render();
+  const dialog = $('bookingDialog') as HTMLDialogElement | null;
+  if (dialog?.open) { dialog.scrollTo({ top: 0, behavior: reduceMotion() ? 'instant' : 'smooth' }); return; }
   const book = $('book');
   if (book) window.scrollTo({ top: book.offsetTop - 60, behavior: 'smooth' });
 }
 
-async function goNext(): Promise<void> {
+let navigationBusy = false;
+/** What must be true to leave each step; shared by Continue and the step tabs. */
+const STEP_GUARDS: Record<string, () => boolean> = {
+  service: () => !!S.serviceOptionId,
+  property: () => !!S.propertyType,
+  products: () => {
+    const s = svc();
+    return !s || s.productSupplyMode === 'NOT_APPLICABLE' || !!S.productSupplyOption;
+  },
+  frequency: () => !!S.frequency,
+  address: () => !!S.addressId,
+  slots: () => !!hold,
+  details: () =>
+    !!($('nm') as HTMLInputElement)?.value.trim() &&
+    /\S+@\S+\.\S{2,}/.test(($('em') as HTMLInputElement)?.value ?? ''),
+};
+
+/** Continue. Resolves true when the booking moved on to the next step. */
+async function goNext(): Promise<boolean> {
+  if (S.step === 'checkout') { await submitBooking(); return false; }
+  if (navigationBusy) return false;
+  navigationBusy = true;
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-action="next"]'));
+  buttons.forEach(button => { button.disabled = true; });
+  try {
   const order = visibleSteps();
   const i = order.indexOf(S.step);
-  const guards: Record<string, () => boolean> = {
-    service: () => !!S.serviceOptionId,
-    property: () => !!S.propertyType,
-    products: () => {
-      const s = svc();
-      return !s || s.productSupplyMode === 'NOT_APPLICABLE' || !!S.productSupplyOption;
-    },
-    frequency: () => !!S.frequency,
-    address: () => !!S.addressId,
-    slots: () => !!hold,
-    details: () =>
-      !!($('nm') as HTMLInputElement)?.value.trim() &&
-      /\S+@\S+\.\S{2,}/.test(($('em') as HTMLInputElement)?.value ?? ''),
-  };
-  const g = guards[S.step];
+  const g = STEP_GUARDS[S.step];
   if (g && !g()) {
     toast(t('guard.' + S.step));
-    return;
+    return false;
   }
+  if (order[i + 1] === 'address' && !verified) { S.step = 'address'; saveDraft(S); location.assign('/login?returnTo=%2F%23book'); return false; }
   if (S.step === 'frequency' || S.step === 'address') await refreshQuote();
   if (S.step === 'details') {
     try {
       await persistBookingContact();
     } catch (error) {
       showError(error);
-      return;
+      return false;
     }
   }
   goTo(order[Math.min(i + 1, order.length - 1)]!);
+  return true;
+  } finally {
+    navigationBusy = false;
+    buttons.forEach(button => { if (button.dataset.action === 'next') button.disabled = false; });
+  }
 }
 
-function goToPhase(requestedPhase: string): void {
-  const service = svc();
-
-  if (requestedPhase === 'CLEAN') {
-    goTo('service');
+/**
+ * A tab was tapped. Earlier steps open at once. A later step opens only by
+ * walking the steps in between with the same checks and side effects as
+ * Continue, so the price, the address and the held time are never skipped.
+ */
+async function goToStepTab(target: string): Promise<void> {
+  const order = visibleSteps();
+  const to = order.indexOf(target);
+  const from = order.indexOf(S.step);
+  if (to < 0 || to === from) return;
+  if (target === 'confirmation') {
+    if (bookingResult) goTo('confirmation');
     return;
   }
-
-  if (!service) {
-    toast(t('guard.service'));
-    goTo('service');
-    return;
-  }
-
-  if (requestedPhase === 'HOME') {
-    goTo('property');
-    return;
-  }
-
-  if (!S.propertyType) {
-    toast(t('guard.property'));
-    goTo('property');
-    return;
-  }
-
-  if (
-    service.productSupplyMode === 'REQUIRED_SELECTION' &&
-    !S.productSupplyOption
-  ) {
-    toast(t('guard.products'));
-    goTo('products');
-    return;
-  }
-
-  if (!S.frequency) {
-    toast(t('guard.frequency'));
-    goTo('frequency');
-    return;
-  }
-
-  if (requestedPhase === 'TIME') {
-    if (!S.addressId) {
-      toast(t('guard.address'));
-      goTo('address');
-      return;
-    }
-
-    goTo('slots');
-    return;
-  }
-
-  if (requestedPhase === 'CONFIRM') {
-    if (!S.addressId) {
-      toast(t('guard.address'));
-      goTo('address');
-      return;
-    }
-
-    if (!hold) {
-      toast(t('guard.slots'));
-      goTo('slots');
-      return;
-    }
-
-    goTo('details');
+  if (S.step === 'confirmation') return;
+  if (to < from) { goTo(target); return; }
+  while (order.indexOf(S.step) < to && S.step !== 'checkout') {
+    if (!(await goNext())) return;
   }
 }
 
@@ -1519,6 +1436,33 @@ function renderLiveBookingSummary(): void {
   ).join('');
 }
 
+/**
+ * The tab bar mirrors the real steps (the same list as the "4 / 9" counter):
+ * one tab each, the current one lit, earlier ones ticked, steps not reached
+ * yet locked. Tapping a reachable tab opens that step's own content.
+ */
+function renderStepTabs(): void {
+  const bar = $('phases');
+  if (!bar) return;
+  const order = visibleSteps();
+  const current = order.indexOf(S.step);
+  furthestStep = Math.max(furthestStep, STEPS.indexOf(S.step as (typeof STEPS)[number]));
+  bar.innerHTML = order
+    .map((step, i) => {
+      const state = i === current ? ' on' : i < current ? ' done' : '';
+      const reachable =
+        step === 'confirmation' ? !!bookingResult : STEPS.indexOf(step as (typeof STEPS)[number]) <= furthestStep;
+      const label = esc(t(`phase.${step}`));
+      return `<button type="button" class="phase${state}" data-action="go-step" data-step="${esc(step)}" data-number="${i + 1}" aria-label="${i + 1}. ${label}"${i === current ? ' aria-current="step"' : ''}${reachable ? '' : ' disabled'}><span class="phase-label">${label}</span></button>`;
+    })
+    .join('');
+  // Narrow screens scroll the bar; keep the current tab in view.
+  const active = bar.querySelector<HTMLElement>('.phase.on');
+  if (active && bar.scrollWidth > bar.clientWidth) {
+    bar.scrollLeft = Math.max(0, active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2);
+  }
+}
+
 function renderBookingJourney(): void {
   const order = visibleSteps();
   const current = Math.max(0, order.indexOf(S.step));
@@ -1583,14 +1527,15 @@ function render(): void {
   document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
     el.classList.toggle('on', el.dataset.step === S.step);
   });
-  const phase = PHASE[S.step] ?? 'CLEAN';
-  document.querySelectorAll<HTMLElement>('.phase').forEach((el) => {
-    const p = el.dataset.phase!;
-    const order = ['CLEAN', 'HOME', 'TIME', 'CONFIRM'];
-    el.classList.toggle('on', p === phase);
-    el.classList.toggle('done', order.indexOf(p) < order.indexOf(phase));
-  });
+  renderStepTabs();
 
+  const stickyNext = document.querySelector<HTMLButtonElement>('#sticky .btn-primary');
+  if (stickyNext) {
+    stickyNext.dataset.action = S.step === 'checkout' ? 'confirm' : 'next';
+    stickyNext.textContent = t(S.step === 'checkout' ? 'checkout.confirm' : 'common.continue');
+    stickyNext.disabled = S.step === 'checkout';
+    stickyNext.hidden = S.step === 'confirmation';
+  }
   const nav = $('nav');
   if (nav) {
     nav.style.display = ['service', 'welcome', 'confirmation', 'checkout'].includes(S.step)
@@ -1660,28 +1605,37 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     goTo('service');
   },
 
-  'scroll-book': () => {
-    if (!verified) {
-      window.location.assign(
-        `/login?returnTo=${encodeURIComponent('/#book')}`,
-      );
+  'scroll-book': () => { openBooking(); },
+  'close-booking': () => { ($('bookingDialog') as HTMLDialogElement)?.close(); },
+
+  'pick-family': (el) => {
+    const id = el.dataset.family;
+    if (!id) return;
+    const stacked = stackedQuery.matches;
+
+    // Narrow screens: tapping the open card closes it (the choice is kept).
+    if (stacked && openId() === id) {
+      openFamilyId = null;
+      renderFamilies();
       return;
     }
 
-    $('book')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  },
-
-  'pick-family': (el) => {
-    S.familyId = el.dataset.family;
+    openFamilyId = id;
+    S.familyId = id;
 
     if (svc() && svc()!.categoryId !== S.familyId) {
       S.serviceOptionId = null;
     }
 
     renderFamilies();
+
+    if (stacked) {
+      // Bring the card and its options into view, whatever card was tapped.
+      requestAnimationFrame(() => {
+        const card = document.querySelector(`[data-action="pick-family"][data-family="${CSS.escape(id)}"]`);
+        if (card) scrollBelowStickyBars(card);
+      });
+    }
   },
 
   'pick-service': async (el) => {
@@ -1732,24 +1686,8 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
    */
   await refreshQuote();
 
-  if (!verified) {
-    window.location.assign(
-      `/login?returnTo=${encodeURIComponent('/#book')}`,
-    );
-    return;
-  }
-
+  openBooking();
   goTo('property');
-},
-
-  'send-code': () => {
-    void sendCode();
-  },
-
-  'change-number': () => {
-  window.location.assign(
-    `/login?returnTo=${encodeURIComponent('/#book')}`,
-  );
 },
 
   'close-sheet': () => {
@@ -1760,8 +1698,8 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     goTo(el.dataset.step!);
   },
 
-  'go-phase': (el) => {
-    goToPhase(el.dataset.phase!);
+  'go-step': (el) => {
+    void goToStepTab(el.dataset.step!);
   },
 
   next: () => {
@@ -2041,6 +1979,9 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     }
 
     closeSheet();
+    // The booking lives in a pop-up that only « Book now » used to open: without this, these
+    // choices changed a step nobody could see and looked like they did nothing.
+    openBooking();
 
     if (helpAction === 'choose') {
       goTo('service');
@@ -2054,13 +1995,13 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
           block: 'center',
         });
       } else {
-        goToPhase('HOME');
+        void goToStepTab('property');
       }
       return;
     }
 
     if (helpAction === 'times') {
-      goToPhase('TIME');
+      void goToStepTab('slots');
       return;
     }
 
@@ -2153,7 +2094,13 @@ async function onAddressType(value: string): Promise<void> {
     } catch (e) {
       const err = $('addrErr');
       if (err) {
-        err.textContent = translateError(locale, e instanceof ApiError ? e.code : undefined);
+        const code = e instanceof ApiError ? e.code : undefined;
+        // Without a Google Maps key the server cannot look up addresses or
+        // price the travel; point the customer to the phone line instead of
+        // a generic "not available".
+        err.textContent = code === 'INTEGRATION_NOT_CONFIGURED'
+          ? t('address.lookupOff')
+          : translateError(locale, code);
         err.hidden = false;
       }
     }
@@ -2189,6 +2136,7 @@ export async function boot(): Promise<void> {
     return;
   }
 
+  try { ctx = await api.context(); verified = true; } catch { ctx = null; verified = false; }
   renderFamilies();
 
   const deep = new URLSearchParams(location.search).get('service');
@@ -2206,4 +2154,67 @@ export async function boot(): Promise<void> {
   // Non-essential: never blocks first paint.
   void loadPromotions();
   void loadReviews();
+  void loadPublicProfiles();
+  if (location.hash === '#book') openBooking();
+}
+
+// Codex — assistant OpenAI · 2026-10-29
+function openBooking(): void {
+  const dialog = $('bookingDialog') as HTMLDialogElement | null;
+  if (!dialog) return;
+  const book = $('book');
+  if (book) $('bookingMount')?.append(book);
+  const sticky = $('sticky');
+  if (sticky) dialog.append(sticky);
+  if (!dialog.open) dialog.showModal();
+  if (!verified && ['address','slots','details','checkout','confirmation'].includes(S.step)) {
+    S.step = 'frequency'; render();
+  }
+}
+async function loadPublicProfiles(): Promise<void> {
+  try {
+    const response = await fetch('/api/v1/public/experience');
+    if (!response.ok) return;
+    const config = await response.json();
+    const box = $('socialProfiles');
+    if (!box || !Array.isArray(config.profiles)) return;
+    box.replaceChildren();
+    for (const profile of config.profiles) {
+      const url = new URL(profile.url);
+      if (url.protocol !== 'https:') continue;
+      const link = document.createElement('a');link.href = url.href;link.target = '_blank';link.rel = 'noopener noreferrer';link.textContent = String(profile.platform);box.append(link);
+    }
+  } catch { /* Existing content stays available when optional profiles fail. */ }
+}
+
+/*
+ * Claude (Anthropic) · 2026-11-11 — booking dock (CSS in index.html).
+ * On phones and tablets #nav is fixed to the bottom edge and the price bar
+ * sits on top of it. Measure both instead of assuming a height: the price
+ * bar keeps its height while hidden (it only slides away), and the nav
+ * grows with the safe area, larger text or a longer label.
+ */
+function syncDock(): void {
+  const nav = $('nav');
+  const sticky = $('sticky');
+  const navOn = !!nav && nav.style.display !== 'none' && getComputedStyle(nav).position === 'fixed';
+  const totalOn = !!sticky && !sticky.hidden;
+  document.body.classList.toggle('dock-nav', navOn);
+  const navHeight = navOn && nav ? nav.offsetHeight : 0;
+  const stickyHeight = totalOn && sticky ? sticky.offsetHeight : 0;
+  document.documentElement.style.setProperty('--dock-nav-h', `${navHeight}px`);
+  document.documentElement.style.setProperty('--dock-h', `${navHeight + stickyHeight}px`);
+}
+{
+  const watch = (): void => syncDock();
+  const attributes = new MutationObserver(watch);
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(watch) : null;
+  for (const id of ['nav', 'sticky']) {
+    const el = $(id);
+    if (!el) continue;
+    attributes.observe(el, { attributes: true, attributeFilter: ['hidden', 'style'] });
+    sizes?.observe(el);
+  }
+  window.addEventListener('resize', watch);
+  syncDock();
 }

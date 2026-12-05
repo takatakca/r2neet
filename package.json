@@ -8,7 +8,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "vite-node prisma/seed.ts",
+    "db:seed": "vite-node scripts/seed-catalogue.ts",
     "db:reset": "prisma migrate reset --force",
     "db:generate": "prisma generate",
     "dev:api": "node --env-file=.env ./node_modules/vite-node/vite-node.mjs src/api/server.ts",
@@ -29,7 +29,8 @@
     "drill:restore": "vite-node scripts/restore-drill.ts",
     "ci": "npx tsc --noEmit && npm run build && npx vitest run",
     "test:invariants": "vitest run --reporter=json --outputFile=/tmp/vitest-results.json && vite-node scripts/check-invariants.ts -- /tmp/vitest-results.json",
-    "sync:takatak-backfill": "vite-node scripts/takatak-sync-backfill.ts"
+    "sync:takatak-backfill": "vite-node scripts/takatak-sync-backfill.ts",
+    "test:browser:premium": "vite-node scripts/verify-premium-browser.ts"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

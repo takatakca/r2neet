@@ -76,7 +76,7 @@ d('HTTP API', () => {
     await prisma.staff.create({ data: { displayName: 'Alice', availability: { create: ALL_WEEK } } });
     await prisma.staff.create({ data: { displayName: 'Bruno', availability: { create: ALL_WEEK } } });
 
-    app = createApi({
+    app = createApi({ legacyPhoneRegistration: true,
       prisma,
       verification: new FakeVerificationProvider('123456'),
       publicUrl: 'https://r2nette.ca',
@@ -778,10 +778,10 @@ d('HTTP API', () => {
 
   /* ---------------- integrations ---------------- */
 
-  it('reports integration status without inventing a green light', async () => {
+  it('does not publish missing secret names on a public route', async () => {
     const res = await request(app).get('/api/v1/integrations/status');
-    const stripe = res.body.integrations.find((i: { key: string }) => i.key === 'stripe');
-    expect(stripe.status).toBe('NOT_CONFIGURED');
+    expect(res.status).toBe(404);
+    expect(res.text).not.toMatch(/STRIPE_SECRET_KEY|TWILIO_AUTH_TOKEN|GOOGLE_BUSINESS_CLIENT_SECRET|AI_PROVIDER_API_KEY/);
   });
 });
 
@@ -933,7 +933,7 @@ d('durability across process restart', () => {
     const client = new PrismaClient({ datasources: { db: { url: URL } } });
     return {
       client,
-      app: createApi({ prisma: client, verification: new FakeVerificationProvider('123456') }),
+      app: createApi({ legacyPhoneRegistration: true, prisma: client, verification: new FakeVerificationProvider('123456') }),
     };
   }
 
@@ -1109,7 +1109,7 @@ d('returning-customer booking template', () => {
     await seed(prisma);
     await prisma.staff.create({ data: { displayName: 'Alice', availability: { create: ALL_WEEK } } });
     await prisma.staff.create({ data: { displayName: 'Bruno', availability: { create: ALL_WEEK } } });
-    app = createApi({ prisma, verification: new FakeVerificationProvider('123456') });
+    app = createApi({ legacyPhoneRegistration: true, prisma, verification: new FakeVerificationProvider('123456') });
   });
 
   /** Register a new customer through the real sign-up flow; returns the session cookie. */

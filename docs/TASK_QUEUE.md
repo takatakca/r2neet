@@ -1,15 +1,24 @@
 # R2NETTE — Task queue
 
+## 2026-10-29 — Codex — assistant OpenAI : parcours premium (branche, non déployé)
+
+PR **46** `feat/email-first-premium-20261029` : connexion courriel avec preuve distincte du téléphone, SMS après paiement positif serveur, dialogue de réservation, paiement scoped/confirmation webhook, commercial avec file opérateur, consentement facultatif, calendrier client et GPS. Audit et blocages : [rapport de reprise](experience/2026-10-29-premium-audit.md). Ne pas confondre la branche et la production ni déclarer photos/signatures/transfert/forfaits/IA tous livrés.
+
+Validation initiale : CI 40843380976 sur 5bb6460, 764 tests passés, migration PostgreSQL et conteneur vérifiés. Audit Chromium simulé mobile/ordinateur, consentement/retrait et corrections de facture documentés dans le rapport ; vérifier la CI du suivi final avant release.
+
+Dernière production revérifiée : `74434524f6b8f9348240be9e13d158d0060566c5`, Deploy 40450497185, job 122011814392, Roll exécuté, probes OK, SHA exact. Le log du 27 octobre signalait encore les fournisseurs non configurés. Nouvelle inscription à activer uniquement après preuve SMTP/Supabase et opt-in protégé ; CI complète et réel parcours requis avant release. PR43 CRM reste distincte. Dépôt non renommé (administration indisponible).
+
+
 Reviewed: **2026-10-16**. Continue from `AGENTS.md`, `WORKLOG.md` and `docs/AGENT_HANDOFF.md`; no fake provider readiness.
 
 | Priority | Work | State | Acceptance |
 | --- | --- | --- | --- |
-| P0 | Contabo disk full; restore safe image deployment | PR #39 P0 ACTIVE | Reclaim old R2NETTE SHA images only, preserve current/rollback, other apps and all volumes; verify actual roll |
-| P1 | PostgreSQL dump PGDMP header/size guard | PR #38 OPEN, CI green, do not merge before disk recovery | Both manual and scheduled archive validation before off-host upload or retention |
+| P2 | Contabo disk full; restore safe image deployment | RESOLVED on the server (Deploy on main succeeds again since 2026-10-26; latest 43622017001 on 2026-11-14); Server admin `disk-report` / `disk-reclaim` on branch claude/hopeful-clarke-xvwac3 for the next time | Reclaim old R2NETTE SHA images only, preserve current/rollback, other apps and all volumes; verify actual roll |
+| P1 | PostgreSQL dump PGDMP header/size guard | PR #38 OPEN, conflict reconciled and CI rerun pending, deployment blocked by #40 | Both manual and scheduled archive validation before off-host upload or retention |
 | P0 | Real Stripe keys and signed webhook | BLOCKED: protected provider configuration | Server amount + tax, idempotent signed event, real state and refund end-to-end |
 | P0 | Off-host S3 account, alerts and recovery | BLOCKED: provider choice/secure credentials | Actual PUT/HEAD/GET digest, object retention, scratch restore with FIELD_ENCRYPTION_KEY, alert receipt |
-| P0 | Twilio/Supabase real phone authentication | BLOCKED: Phone provider + Twilio must be enabled on the shared TAKATAK Supabase project (takatak-v1 #141); R2NETTE code path verified identical to RentAuto/TAKATAK | `/admin#integrations` live probe READY, then one real handset SMS login/sign-up recorded in #25; no production bypass |
-| P1 | Login phone entry + OTP diagnostics | IN PROGRESS: claude/hopeful-clarke-xvwac3 | Ten-digit formatting/validation before send, admin live probe of TAKATAK phone auth, GoTrue error-code logging; PR CI green, merged after disk recovery |
+| P2 | Twilio/Supabase real phone authentication | DORMANT: phone sign-in is off by owner order (decision 21, `R2NETTE_PHONE_LOGIN` unset); if re-enabled, Phone provider + Twilio must be on in the shared TAKATAK Supabase project (takatak-v1 #141) | `/admin#integrations` live probe READY, then one real handset SMS login/sign-up recorded in #25; no production bypass |
+| P2 | OTP diagnostics + disk admin tasks | PR PENDING: claude/hopeful-clarke-xvwac3 rebased on main 2026-12-05 | `/admin#integrations` live probe of the TAKATAK hub phone auth, GoTrue error-code logging, `disk-report` / `disk-reclaim`; login-page phone change dropped (main has it) |
 | P0 | TAKATAK signed receiver and tenant-scoped sync | BLOCKED: receiver PR #175 and operational approval | HMAC invalid rejected; signed events accepted, receiver deployed; then enable sender |
 | P1 | Google Maps + verified dispatch origin | BLOCKED: production key/coordinates | Real address and dispatch behaviors with failure handling |
 | P1 | Customer, staff, recurrence, booking and payment smoke | TODO: controlled real-provider acceptance | FR/EN mobile/desktop, quote and slot, access scopes, cancel/reschedule, payments, workers |

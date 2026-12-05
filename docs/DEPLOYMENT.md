@@ -1,10 +1,21 @@
 # R2NETTE — Verified production and deployment runbook
 
+## 2026-10-29 — Codex — assistant OpenAI : parcours premium (branche, non déployé)
+
+PR **46** `feat/email-first-premium-20261029` : connexion courriel avec preuve distincte du téléphone, SMS après paiement positif serveur, dialogue de réservation, paiement scoped/confirmation webhook, commercial avec file opérateur, consentement facultatif, calendrier client et GPS. Audit et blocages : [rapport de reprise](experience/2026-10-29-premium-audit.md). Ne pas confondre la branche et la production ni déclarer photos/signatures/transfert/forfaits/IA tous livrés.
+
+Validation initiale : CI 40843380976 sur 5bb6460, 764 tests passés, migration PostgreSQL et conteneur vérifiés. Audit Chromium simulé mobile/ordinateur, consentement/retrait et corrections de facture documentés dans le rapport ; vérifier la CI du suivi final avant release.
+
+Dernière production revérifiée : `74434524f6b8f9348240be9e13d158d0060566c5`, Deploy 40450497185, job 122011814392, Roll exécuté, probes OK, SHA exact. Le log du 27 octobre signalait encore les fournisseurs non configurés. Nouvelle inscription à activer uniquement après preuve SMTP/Supabase et opt-in protégé ; CI complète et réel parcours requis avant release. PR43 CRM reste distincte. Dépôt non renommé (administration indisponible).
+
+
 Snapshot: **2026-10-16**. Canonical instructions: [Contabo runbook](deployment/contabo-runbook.md) and [disaster recovery](reservation-system/disaster-recovery.md).
 
 ## P0 deploy failure / recovery path
 
 Deploy #38950594071 for SHA `7d03a38522d82a45760aeb69e584d468128fad52` FAILED on Contabo ENOSPC (containerd overlayfs layer extraction). Repeated image pull did not resolve the issue. Do not delete PostgreSQL or Coolify volumes, and do not use global `docker system prune --volumes`. Hotfix PR #39 runs conservative R2NETTE-only old image cleanup BEFORE pull, keeping current and previous images, and other sites untouched. CI and successful actual rollout must be proven; if cleanup cannot free enough space, stop blind retries and request authorized operator storage inspection. Last verified SHA is `1a8de4abe8bf24dc0e5742070590d1fd974efe9b`, Deploy #38855160513.
+
+[Deploy #38952711773](https://github.com/takatakca/r2neet/actions/runs/38952711773) also FAILED after PR #39 target-only cleanup found zero obsolete R2NETTE image tags. Disk `/dev/sda1` showed 96G full with ~550M free. Follow [incident #40](https://github.com/takatakca/r2neet/issues/40) for read-only operator diagnostics; do not delete volumes or other tenants' images. PR #38 is conflict-reconciled but deliberately NOT merged while this P0 blocker remains.
 
 ## Last verified Contabo release
 

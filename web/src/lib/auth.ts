@@ -1,8 +1,10 @@
+import './consent.js';
+import { sameSitePath } from './safe-path.js';
 import {
-  formatPhoneInput,
-  nationalPhoneDigits,
-  PHONE_FORMAT_HINT,
-} from '../i18n/index.js';
+  formatCanadianPhoneInput,
+  IdentityError,
+  normalizePhone,
+} from "../../../src/identity/identity";
 
 interface ApiFailure {
   error?: {
@@ -90,18 +92,9 @@ function safeReturnPath(): string {
     sessionStorage.getItem('r2nette.returnTo') ??
     '/account';
 
-  // Resolve it the way the browser will, then require our own origin. A
-  // prefix check is not enough: browsers read '/\evil.example' and
-  // '/<tab>/evil.example' as '//evil.example', another site.
-  try {
-    const url = new URL(requested, window.location.origin);
-    if (url.origin === window.location.origin) {
-      return url.pathname + url.search + url.hash;
-    }
-  } catch {
-    // Unparseable: fall through to the default.
-  }
-  return '/account';
+  // Resolve it the way the browser will, require our own origin AND a single-slash path:
+  // 'https://this.site//evil.example' has our origin but the path '//evil.example', another site.
+  return sameSitePath(requested, window.location.origin) ?? '/account';
 }
 
 async function apiRequest<T>(
@@ -267,7 +260,7 @@ function initializeLoginPage(): void {
 
     authTitle.textContent = copy.title;
     authDescription.textContent = copy.description;
-    label.textContent = copy.submit;
+    label.textContent = buttonLabel(false);
     document.title = copy.pageTitle;
 
     suggestedModeButton.hidden = true;
@@ -287,6 +280,89 @@ function initializeLoginPage(): void {
       `${url.pathname}${url.search}${url.hash}`,
     );
   }
+
+  function buttonLabel(sending: boolean): string {
+    if (googleLinkFlow) {
+      return sending ? 'Sending verification code…' : 'Send verification code';
+    }
+
+    const copy = copyForMode(intent);
+    return sending ? copy.sending : copy.submit;
+  }
+
+  const phoneHint = document.getElementById('phoneHint');
+  const defaultPhoneHint =
+    '10-digit Canadian mobile number, area code included.';
+
+  function refreshPhoneHint(): void {
+    if (!phoneHint) return;
+
+    const raw = phoneInput.value;
+    const digits = raw.replace(/\D/g, '');
+
+    if (!raw.trim()) {
+      phoneHint.textContent = defaultPhoneHint;
+      return;
+    }
+
+    try {
+      normalizePhone(raw);
+      phoneHint.textContent =
+        '10 digits. TAKATAK will text a verification code.';
+      showError('');
+    } catch (error) {
+      if (!(error instanceof IdentityError)) return;
+
+      if (
+        error.code === 'PHONE_UNSUPPORTED_COUNTRY' ||
+        (error.code === 'PHONE_INVALID_LENGTH' && digits.length > 10)
+      ) {
+        phoneHint.textContent = error.message;
+        showError(error.message);
+        return;
+      }
+
+      phoneHint.textContent = `${digits.length} ${
+        digits.length === 1 ? 'digit' : 'digits'
+      } so far. A Canadian mobile number is 10 digits, like (514) 825-2825.`;
+    }
+  }
+
+  function formatPhoneField(): void {
+    const cursor = phoneInput.selectionStart ?? phoneInput.value.length;
+    const rawBeforeCursor = phoneInput.value.slice(0, cursor);
+    let digitsBefore = rawBeforeCursor.replace(/\D/g, '');
+    if (phoneInput.value.replace(/\D/g, '').startsWith('1')) {
+      digitsBefore = digitsBefore.replace(/^1/, '');
+    }
+
+    const formatted = formatCanadianPhoneInput(phoneInput.value);
+    if (phoneInput.value === formatted) return;
+
+    phoneInput.value = formatted;
+    const targetDigits = digitsBefore.length;
+    let next = formatted.length;
+    if (targetDigits === 0) {
+      next = formatted.startsWith('(') ? 1 : 0;
+    } else {
+      let seen = 0;
+      for (let index = 0; index < formatted.length; index += 1) {
+        if (/\d/.test(formatted.charAt(index))) {
+          seen += 1;
+          if (seen === targetDigits) {
+            next = index + 1;
+            break;
+          }
+        }
+      }
+    }
+    phoneInput.setSelectionRange(next, next);
+  }
+
+  phoneInput.addEventListener('input', () => {
+    formatPhoneField();
+    refreshPhoneHint();
+  });
 
   loginToggle.addEventListener('click', () => {
     setMode('login');
@@ -320,44 +396,35 @@ function initializeLoginPage(): void {
     (suggestedMode === 'login' ? loginToggle : signupToggle).focus();
   });
 
-  // Same behaviour as the booking page: (514) 825-2825 appears as the
-  // customer types, a leading 1 is dropped, and the field never holds more
-  // than ten digits, so an extra keystroke cannot turn into "needs 10 digits".
-  phoneInput.addEventListener('input', () => {
-    phoneInput.value = formatPhoneInput(phoneInput.value);
-  });
-
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     showError('');
     suggestedModeButton.hidden = true;
 
-    const typed = phoneInput.value.trim();
+    const phone = phoneInput.value.trim();
 
-    if (!typed) {
+    if (!phone) {
       showError('Enter your mobile number.');
       phoneInput.focus();
       return;
     }
 
-    const national = nationalPhoneDigits(typed);
-
-    if (!national) {
-      showError(PHONE_FORMAT_HINT);
+    try {
+      normalizePhone(phone);
+    } catch (error) {
+      showError(
+        error instanceof IdentityError
+          ? error.message
+          : 'Enter a valid mobile number.',
+      );
       phoneInput.focus();
-      phoneInput.select();
       return;
     }
-
-    // Send the canonical national form; the server adds +1.
-    const phone = formatPhoneInput(national);
-
-    const copy = copyForMode(intent);
 
     button.disabled = true;
     loginToggle.disabled = true;
     signupToggle.disabled = true;
-    label.textContent = copy.sending;
+    label.textContent = buttonLabel(true);
 
     try {
       const result = await apiRequest<SendCodeResponse>(
@@ -412,7 +479,7 @@ function initializeLoginPage(): void {
       loginToggle.disabled = false;
       signupToggle.disabled = false;
 
-      label.textContent = copyForMode(intent).submit;
+      label.textContent = buttonLabel(false);
     }
   });
 
@@ -427,7 +494,7 @@ function initializeLoginPage(): void {
     authTitle.textContent = 'Link your Google account';
     authDescription.textContent =
       'Enter the mobile number on your R2NETTE account to continue.';
-    label.textContent = 'Send verification code';
+    label.textContent = buttonLabel(false);
     document.title = 'Link Google — R2NETTE';
   } else if (query.get('google') === 'error') {
     showError('Google sign-in could not be completed. Please try again.');
@@ -519,7 +586,7 @@ function initializeVerifyPage(): void {
       // PROFILE_REQUIRED: the number is proven; a registration cookie now
       // carries that proof to the profile form.
       window.location.assign(
-        `/signup?returnTo=${encodeURIComponent(returnTo)}`,
+        `/profile?returnTo=${encodeURIComponent(returnTo)}`,
       );
     } catch (error) {
       const message =
@@ -532,7 +599,7 @@ function initializeVerifyPage(): void {
         // proof, so the profile form is the next step; no second code.
         showErrorWithLink(
           message,
-          `/signup?returnTo=${encodeURIComponent(safeReturnPath())}`,
+          `/profile?returnTo=${encodeURIComponent(safeReturnPath())}`,
           'Continue to sign up',
         );
       } else if (

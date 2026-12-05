@@ -1,3 +1,10 @@
+import { commercialRoutes } from './commercial.js';
+import { publicProfiles } from './public-experience.js';
+import { emailFirstRoutes } from './email-first.js';
+import { SupabaseEmailAuthProvider, type EmailAuthProvider } from '../identity/email-auth.js';
+import { takatakOAuthRoutes } from './takatak-oauth.js';
+import { takatakSignInRoutes } from './takatak-signin.js';
+import { SupabaseTakatakOAuthProvider, type TakatakOAuthProvider } from '../identity/takatak-oauth.js';
 import express, {
   type Request,
   type Response,
@@ -37,7 +44,6 @@ import {
   SupabaseGoogleAuthProvider,
   type GoogleAuthProvider,
 } from '../identity/google-auth.js';
-import { integrationStatus } from '../data/repositories.js';
 import {
   PrismaSessionStore,
   PrismaRegistrationSessionStore,
@@ -60,6 +66,7 @@ import {
   readinessHandler,
   type LogSink,
 } from './hardening.js';
+import { clearAuthCookie } from './cookies.js';
 import { ReviewService } from '../reviews/review-service.js';
 import { RecurrenceService } from '../booking/recurrence-service.js';
 import {
@@ -69,7 +76,7 @@ import {
 import { createOpsApi } from './ops.js';
 import { AuthError } from '../auth/staff-auth.js';
 import { RosterError } from '../staff/roster-service.js';
-import { normalizePhone } from '../identity/identity.js';
+import { normalizePhone, maskPhone } from '../identity/identity.js';
 import {
   SessionTokenManager,
   PlacesError,
@@ -335,6 +342,18 @@ export interface ApiDeps {
   /** Canonical HTTPS origin used for OAuth callbacks. */
   publicUrl?: string;
   googleAuth?: GoogleAuthProvider;
+  emailAuth?: EmailAuthProvider;
+  /** "Continuer avec TAKATAK" (OAuth 2.1 + PKCE against the TAKATAK identity). */
+  takatakOAuth?: TakatakOAuthProvider;
+  /** Explicit migration/test compatibility only. Production defaults to email-first registration. */
+  legacyPhoneRegistration?: boolean;
+  /**
+   * Phone-number sign-in (SMS code at /phone-login, and the Google link that
+   * asked for a phone). Owner order 2026-11-12: email code and Google only,
+   * so server.ts turns it off unless R2NETTE_PHONE_LOGIN=true. Left on here
+   * so the older integration tests keep exercising those routes.
+   */
+  phoneLogin?: boolean;
   now?: () => Date;
   /** Twilio Voice for the callback dialler. Unset = queue for a manual call. */
   voice?: VoiceProvider | null;
@@ -411,7 +430,7 @@ export function createApi(deps: ApiDeps) {
   );
 
   if (hard.enabled) {
-    app.use(requireHttps(hard.requireHttps ?? false));
+    app.use(requireHttps(hard.requireHttps ?? false, publicUrl));
     if (hard.rateLimit !== false) app.use(rateLimit(new EdgeRateLimiter()));
   }
 
@@ -442,7 +461,7 @@ export function createApi(deps: ApiDeps) {
       throw new ApiError(
         401,
         'UNAUTHORIZED',
-        'Verify your phone number to continue.',
+        'Sign in to continue.',
       );
     }
     return req.customerId;
@@ -453,6 +472,26 @@ export function createApi(deps: ApiDeps) {
     (req: Request, res: Response, next: NextFunction) => {
       fn(req, res).catch(next);
     };
+
+  app.use('/api/v1', emailFirstRoutes(prisma, deps.emailAuth ?? new SupabaseEmailAuthProvider(), verification, now));
+  const takatakOAuth = deps.takatakOAuth ?? new SupabaseTakatakOAuthProvider();
+  app.use('/api/v1', takatakOAuthRoutes(prisma, takatakOAuth, { publicUrl, now }));
+  app.use('/api/v1', takatakSignInRoutes(prisma, takatakOAuth, { publicUrl, now }));
+
+  app.use(commercialRoutes(prisma, now));
+  app.post('/api/v1/privacy/consent', wrap(async (req, res) => {
+    if (req.get('sec-fetch-site') === 'cross-site' || !req.is('application/json')) throw new ApiError(403, 'REQUEST_REJECTED', 'Use the form on this website.');
+    const input = z.object({ version: z.literal('2026-10-29'), analytics: z.boolean(), marketing: z.boolean() }).strict().parse(req.body);
+    const candidate = req.cookies?.r2n_privacy_visitor;
+    const token = typeof candidate === 'string' && /^[A-Za-z0-9_-]{43}$/.test(candidate) ? candidate : randomBytes(32).toString('base64url');
+    await prisma.privacyConsent.create({ data: { ...input, visitorHash: createHash('sha256').update(token).digest('hex'), recordedAt: now() } });
+    res.cookie('r2n_privacy_visitor', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 180 * 86400000 });
+    res.setHeader('Cache-Control', 'no-store'); res.json({ recorded: true });
+  }));
+  app.get('/api/v1/public/experience' , (_req, res) => {
+    res.json({ profiles: publicProfiles(process.env.R2NETTE_PUBLIC_PROFILES_JSON),
+      metaPixelId: /^\d{10,20}$/.test(process.env.R2NETTE_META_PIXEL_ID ?? '') ? process.env.R2NETTE_META_PIXEL_ID : null });
+  });
 
   /* ---------------- auth ---------------- */
 
@@ -498,7 +537,9 @@ export function createApi(deps: ApiDeps) {
     try {
       const url = new URL(requested, origin);
       if (url.origin === origin) {
-        return url.pathname + url.search + url.hash;
+        const path = url.pathname + url.search + url.hash;
+        // 'https://this.site//evil.example' is not ours: the path '//evil.example' leaves for another site.
+        if (!/^\/[\/\\]/.test(path)) return path;
       }
     } catch {
       // Invalid paths return to the account page.
@@ -634,6 +675,14 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
+  app.use(['/api/v1/auth/phone', '/api/v1/auth/registration', '/api/v1/auth/google'], (_req, _res, next) => {
+    if (deps.phoneLogin === false) {
+      next(new ApiError(410, 'PHONE_LOGIN_DISABLED', 'Phone sign-in is turned off. Sign in with your email or Google.'));
+      return;
+    }
+    next();
+  });
+
   app.get(
     '/api/v1/auth/google/start',
     wrap(async (req, res) => {
@@ -662,7 +711,7 @@ export function createApi(deps: ApiDeps) {
       });
 
       const secure = process.env.NODE_ENV === 'production';
-      res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+      clearAuthCookie(res, GOOGLE_LINK_COOKIE);
       res.cookie(GOOGLE_STATE_COOKIE, state, {
         httpOnly: true,
         secure,
@@ -685,8 +734,8 @@ export function createApi(deps: ApiDeps) {
     '/api/v1/auth/google/callback',
     wrap(async (req, res) => {
       const clearOAuthCookies = () => {
-        res.clearCookie(GOOGLE_STATE_COOKIE, { path: '/api/v1/auth/google' });
-        res.clearCookie(GOOGLE_VERIFIER_COOKIE, { path: '/api/v1/auth/google' });
+        clearAuthCookie(res, GOOGLE_STATE_COOKIE, '/api/v1/auth/google');
+        clearAuthCookie(res, GOOGLE_VERIFIER_COOKIE, '/api/v1/auth/google');
       };
       const code = typeof req.query.code === 'string' ? req.query.code : undefined;
       const stateCookie = req.cookies?.[GOOGLE_STATE_COOKIE] as
@@ -698,7 +747,7 @@ export function createApi(deps: ApiDeps) {
 
       if (req.query.error || !stateCookie || !code || !verifier) {
         clearOAuthCookies();
-        res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+        clearAuthCookie(res, GOOGLE_LINK_COOKIE);
         res.redirect('/login?google=error');
         return;
       }
@@ -751,7 +800,7 @@ export function createApi(deps: ApiDeps) {
             ip: req.ip ?? undefined,
           });
           clearOAuthCookies();
-          res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+          clearAuthCookie(res, GOOGLE_LINK_COOKIE);
           res.cookie(SESSION_COOKIE, session.token, {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
@@ -798,7 +847,7 @@ export function createApi(deps: ApiDeps) {
         res.redirect(loginUrl.toString());
       } catch {
         clearOAuthCookies();
-        res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+        clearAuthCookie(res, GOOGLE_LINK_COOKIE);
         res.redirect('/login?google=error');
       }
     }),
@@ -814,8 +863,16 @@ export function createApi(deps: ApiDeps) {
         );
       }
       const phoneE164 = normalizePhone(phone);
+      if (!deps.legacyPhoneRegistration) {
+        const known = await prisma.customerPhone.findUnique({ where: { phoneE164 }, include: { customer: true } });
+        if (!known?.verifiedAt) {
+          // Neutral response: unknown/new numbers never trigger a paid SMS.
+          res.json({ sent: true, message: 'Enter the code we sent you.', maskedPhone: maskPhone(phoneE164), intent });
+          return;
+        }
+      }
 
-      // Deliberately no account lookup here. Answering "no account" or
+      // Legacy compatibility: keep the public response neutral. Answering "no account" or
       // "already registered" before the caller proves they own the phone
       // would let anyone enumerate customers by number. Those outcomes
       // (ACCOUNT_NOT_FOUND / ACCOUNT_ALREADY_EXISTS) come from /verify, after
@@ -837,6 +894,10 @@ export function createApi(deps: ApiDeps) {
     '/api/v1/auth/phone/verify',
     wrap(async (req, res) => {
       const { phone, code, intent } = verifySchema.parse(req.body);
+      if (!deps.legacyPhoneRegistration) {
+        const known = await prisma.customerPhone.findUnique({ where: { phoneE164: normalizePhone(phone) } });
+        if (!known?.verifiedAt) throw new ApiError(401, 'OTP_INVALID', 'The code is invalid or expired.');
+      }
       const googleLinkToken = req.cookies?.[GOOGLE_LINK_COOKIE] as
         | string
         | undefined;
@@ -844,7 +905,7 @@ export function createApi(deps: ApiDeps) {
       if (intent === 'google') {
         await pendingGoogleLink(googleLinkToken);
       } else if (googleLinkToken) {
-        res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+        clearAuthCookie(res, GOOGLE_LINK_COOKIE);
       }
 
       const verified = await identity.verifyPhone(phone, code);
@@ -860,8 +921,8 @@ export function createApi(deps: ApiDeps) {
 
       const hasCompleteAccount = Boolean(
         existingPhone?.verifiedAt &&
-        existingPhone.customer.firstName?.trim() &&
-        existingPhone.customer.lastName?.trim(),
+        (existingPhone.customer.registrationCompletedAt ||
+          (existingPhone.customer.firstName?.trim() && existingPhone.customer.lastName?.trim())),
       );
 
       /** Carry the proven phone to the profile form in a single-use cookie. */
@@ -905,8 +966,8 @@ export function createApi(deps: ApiDeps) {
             path: '/',
             expires: created.expiresAt,
           });
-          res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
-          res.clearCookie(REGISTRATION_COOKIE, { path: '/' });
+          clearAuthCookie(res, GOOGLE_LINK_COOKIE);
+          clearAuthCookie(res, REGISTRATION_COOKIE);
           res.json({
             outcome: 'AUTHENTICATED',
             intent,
@@ -960,9 +1021,7 @@ export function createApi(deps: ApiDeps) {
           expires: created.expiresAt,
         });
 
-        res.clearCookie(REGISTRATION_COOKIE, {
-          path: '/',
-        });
+        clearAuthCookie(res, REGISTRATION_COOKIE);
 
         res.json({
           outcome: 'AUTHENTICATED',
@@ -1230,11 +1289,9 @@ export function createApi(deps: ApiDeps) {
         expires: session.expiresAt,
       });
 
-      res.clearCookie(REGISTRATION_COOKIE, {
-        path: '/',
-      });
+      clearAuthCookie(res, REGISTRATION_COOKIE);
       if (req.cookies?.[GOOGLE_LINK_COOKIE]) {
-        res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+        clearAuthCookie(res, GOOGLE_LINK_COOKIE);
       }
 
       res.status(201).json({
@@ -1250,8 +1307,8 @@ export function createApi(deps: ApiDeps) {
     '/api/v1/auth/logout',
     wrap(async (req, res) => {
       await sessions.destroy(req.sessionId);
-      res.clearCookie(SESSION_COOKIE, { path: '/' });
-      res.clearCookie(GOOGLE_LINK_COOKIE, { path: '/' });
+      clearAuthCookie(res, SESSION_COOKIE);
+      clearAuthCookie(res, GOOGLE_LINK_COOKIE);
       res.json({ ok: true });
     }),
   );
@@ -1806,18 +1863,34 @@ export function createApi(deps: ApiDeps) {
         res.json({ ok: true }); // idempotent
         return;
       }
-      const inUse = await prisma.booking.count({
-        where: {
-          addressId: addr.id,
-          startAt: { gte: now() },
-          status: { notIn: ['CANCELLED'] },
-        },
-      });
-      if (inUse > 0) {
+      // A booking or a recurring plan keeps pointing at its address (the database refuses to
+      // delete it). Upcoming cleanings and live plans: ask the customer to move or cancel them.
+      // Past or cancelled ones: say so plainly, instead of failing with a server error.
+      const [inUse, activePlans, history] = await Promise.all([
+        prisma.booking.count({
+          where: {
+            addressId: addr.id,
+            startAt: { gte: now() },
+            status: { notIn: ['CANCELLED'] },
+          },
+        }),
+        prisma.recurrenceSeries.count({
+          where: { addressId: addr.id, status: { in: ['ACTIVE', 'PAUSED'] } },
+        }),
+        prisma.booking.count({ where: { addressId: addr.id } }),
+      ]);
+      if (inUse > 0 || activePlans > 0) {
         throw new ApiError(
           409,
           'ADDRESS_IN_USE',
           'This address has an upcoming cleaning. Cancel or move it first.',
+        );
+      }
+      if (history > 0 || (await prisma.recurrenceSeries.count({ where: { addressId: addr.id } })) > 0) {
+        throw new ApiError(
+          409,
+          'ADDRESS_HAS_HISTORY',
+          'This address is part of past or cancelled cleanings, so it cannot be removed.',
         );
       }
       await prisma.$transaction(async (transaction) => {
@@ -1850,12 +1923,16 @@ export function createApi(deps: ApiDeps) {
         );
       }
       const updated = await prisma.$transaction(async (transaction) => {
+        const current = await transaction.customer.findUniqueOrThrow({ where: { id: customerId } });
+        if (current.emailAuthSubject && body.email !== undefined && body.email.trim().toLowerCase() !== current.email) {
+          throw new ApiError(409, 'EMAIL_REVERIFICATION_REQUIRED', 'Your sign-in email must be changed through a verified email-change flow.');
+        }
         const saved = await transaction.customer.update({
           where: { id: customerId },
           data: {
             firstName: body.firstName?.trim() || undefined,
             lastName: body.lastName?.trim() || undefined,
-            email: body.email?.trim() || undefined,
+            email: body.email?.trim().toLowerCase() || undefined,
           },
         });
         await enqueueCustomerProfile(
@@ -2385,6 +2462,24 @@ export function createApi(deps: ApiDeps) {
     }),
   );
 
+  // Codex — assistant OpenAI · 2026-10-29: range-bounded customer calendar.
+  app.get('/api/v1/account/calendar', wrap(async (req, res) => {
+    const customerId = requireCustomer(req);
+    const range = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(req.query);
+    const parseDay = (key: string) => {
+      const [y, m, d] = key.split('-').map(Number);
+      const date = new Date(Date.UTC(y!, m! - 1, d!));
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== key) throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid date.');
+      return localToUtc(y!, m!, d!, 0);
+    };
+    const from = parseDay(range.from), to = parseDay(range.to);
+    if (to <= from || to.getTime() - from.getTime() > 44 * 86400000) throw new ApiError(400, 'VALIDATION_ERROR', 'Choose a range up to 43 days.');
+    const rows = await prisma.booking.findMany({ where: { customerId, startAt: { gte: from, lt: to } }, include: { service: true, address: true }, orderBy: { startAt: 'asc' }, take: 501 });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ truncated: rows.length > 500, bookings: rows.slice(0,500).map(b => ({ id: b.id, bookingNumber: b.bookingNumber, startAt: b.startAt, endAt: b.endAt, status: b.status,
+      service: b.service.nameEn, serviceFr: b.service.nameFr, address: b.address.formattedAddress })) });
+  }));
+
   /* ---------------- payments ---------------- */
 
   function requirePayments(): PaymentService {
@@ -2441,6 +2536,20 @@ export function createApi(deps: ApiDeps) {
           body.recurringPaymentRequired = policy === 'CARD_ON_FILE';
         }
       }
+      if (req.query.bookingId && !body.paymentPolicy) throw new ApiError(404, 'BOOKING_NOT_FOUND', 'We could not find that booking.');
+      if (req.query.quoteId && !bookingId) {
+        const quote = await prisma.quote.findUnique({ where: { id: String(req.query.quoteId) } });
+        if (!quote || (quote.customerId && quote.customerId !== req.customerId)) throw new ApiError(404, 'QUOTE_NOT_FOUND', 'We could not find that quote.');
+        const service = await prisma.serviceOption.findUnique({ where: { id: quote.serviceOptionId } });
+        if (!service) throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown service.');
+        body.paymentPolicy = service.paymentPolicy;
+        body.amountDueNowCents = amountDueNowCents(service.paymentPolicy, quote.grandTotalCents);
+        body.bookingTotalCents = quote.grandTotalCents;
+        body.recurringPaymentRequired = service.paymentPolicy === 'CARD_ON_FILE';
+      }
+      // A charge cannot be presented as ready without its signed receipt path.
+      body.configured = Boolean(paymentService && webhookSecret && body.publishableKey);
+      res.setHeader('Cache-Control', 'no-store');
       res.json(body);
     }),
   );
@@ -2709,15 +2818,6 @@ export function createApi(deps: ApiDeps) {
     }),
   );
 
-  /* ---------------- integrations ---------------- */
-
-  app.get(
-    '/api/v1/integrations/status',
-    wrap(async (_req, res) => {
-      res.json({ integrations: integrationStatus(process.env) });
-    }),
-  );
-
   /* ---------------- operations (admin + crew) ----------------
    * Staff routes live in createOpsApi. They were previously only mounted
    * in tests, which meant /admin and /crew had a UI and no working API.
@@ -2804,6 +2904,20 @@ export function createApi(deps: ApiDeps) {
       res
         .status(status)
         .json({ error: { code: err.code, message: err.message, requestId } });
+      return;
+    }
+    const parseFailure = err as { type?: string; status?: number };
+    if (
+      parseFailure?.type === 'entity.parse.failed' ||
+      (err instanceof SyntaxError && parseFailure.status === 400)
+    ) {
+      res.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'The request body is not valid JSON.',
+          requestId,
+        },
+      });
       return;
     }
     if (err instanceof BookingError) {

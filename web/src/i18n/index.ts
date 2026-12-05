@@ -45,6 +45,15 @@ export function persistLocale(locale: Locale): void {
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  'nav.commercial': 'Commercial',
+  'commercial.kicker': 'For your business',
+  'commercial.title': 'A clean space. A clear plan.',
+  'commercial.sub': 'Offices, retail, bars and kitchens. Discuss a one-time visit or a recurring contract with our team.',
+  'commercial.cta': 'Explore commercial cleaning',
+  'booking.close': 'Save and close',
+  'footer.privacy': 'Privacy',
+  'footer.terms': 'Terms',
+
   'brand.tagline': 'Serving Montréal, Laval and surrounding areas',
   'nav.services': 'Services',
   'nav.reviews': 'Reviews',
@@ -162,6 +171,10 @@ const en: Dict = {
   'address.unit': 'Unit / apartment (optional)',
   'address.change': 'Change',
   'address.confirming': 'Checking your price…',
+  'address.lookupOff': 'Online address search is not available yet. Call (514) 825-2825 and we will book your cleaning by phone.',
+  'error.ROUTES_NO_ROUTE': 'We could not work out the trip to that address online. Call (514) 825-2825 and we will finish your booking by phone.',
+  'error.ROUTES_ERROR': 'We could not work out the trip to that address online. Call (514) 825-2825 and we will finish your booking by phone.',
+  'error.PLACES_ERROR': 'Address search had a problem. Try again, or call (514) 825-2825 and we will book your cleaning by phone.',
 
   'slots.title': 'When should we come?',
   'slots.loading': 'Finding open times…',
@@ -274,6 +287,7 @@ const en: Dict = {
   'account.title': 'My cleanings',
   'account.greeting': 'Hello, {name}.',
   'account.nextCount': 'You have {n} cleaning coming up.',
+  'account.nextCountMany': 'You have {n} cleanings coming up.',
   'account.noneScheduled': 'Nothing scheduled right now.',
   'account.upcoming': 'Upcoming',
   'account.past': 'Past',
@@ -290,6 +304,9 @@ const en: Dict = {
   'account.yourDetails': 'Your details',
   'account.save': 'Save',
   'account.saved': 'Saved.',
+  'account.session': 'Session',
+  'account.signOut': 'Sign out',
+  'account.signOutNote': 'Sign out of R2NETTE on this device.',
   'account.saving': 'Saving…',
   'account.places': 'Your places',
   'account.home': 'Home',
@@ -328,6 +345,7 @@ const en: Dict = {
   'account.noUpcoming': 'No upcoming visits scheduled.',
   'error.CANCELLATION_WINDOW_CLOSED': 'Changes need 24 hours notice. Please call us and we will help.',
   'error.ADDRESS_IN_USE': 'This address has an upcoming cleaning. Move or cancel it first.',
+  'error.ADDRESS_HAS_HISTORY': 'This address is part of your past or cancelled cleanings, so it cannot be removed. Add another address and make it your default.',
   'error.BOOKING_NOT_FOUND': 'We could not find that booking.',
   'footer.line': 'Professional cleaning · Montréal',
   'fam.basic': 'Basic clean',
@@ -340,6 +358,17 @@ const en: Dict = {
   'phase.home': 'Home',
   'phase.time': 'Time',
   'phase.confirm': 'Confirm',
+  // One tab per real booking step (2026-11-12).
+  'phase.service': 'Clean',
+  'phase.welcome': 'Welcome',
+  'phase.property': 'Home',
+  'phase.products': 'Products',
+  'phase.frequency': 'Rhythm',
+  'phase.address': 'Address',
+  'phase.slots': 'Time',
+  'phase.details': 'Details',
+  'phase.checkout': 'Confirm',
+  'phase.confirmation': 'Done',
   'booking.kicker': 'Online booking',
   'booking.title': 'Your cleaning, booked without the back-and-forth.',
   'booking.sub': 'Choose what you need, see real availability and know the full price before you confirm.',
@@ -410,6 +439,15 @@ const en: Dict = {
 };
 
 const fr: Dict = {
+  'nav.commercial': 'Commercial',
+  'commercial.kicker': 'Pour votre entreprise',
+  'commercial.title': 'Des espaces propres. Un plan clair.',
+  'commercial.sub': 'Bureaux, commerces, bars et cuisines. Discutez d’une intervention ponctuelle ou d’un contrat régulier avec notre équipe.',
+  'commercial.cta': 'Découvrir le commercial',
+  'booking.close': 'Enregistrer et fermer',
+  'footer.privacy': 'Confidentialité',
+  'footer.terms': 'Conditions',
+
   'brand.tagline': 'Au service de Montréal, Laval et les environs',
   'nav.services': 'Services',
   'nav.reviews': 'Avis',
@@ -527,6 +565,10 @@ const fr: Dict = {
   'address.unit': 'Unité / appartement (facultatif)',
   'address.change': 'Modifier',
   'address.confirming': 'Calcul de votre prix…',
+  'address.lookupOff': 'La recherche d’adresse en ligne n’est pas encore offerte. Appelez le (514) 825-2825 et nous réserverons votre ménage par téléphone.',
+  'error.ROUTES_NO_ROUTE': 'Nous n’avons pas pu calculer le trajet jusqu’à cette adresse en ligne. Appelez le (514) 825-2825 et nous finaliserons votre réservation par téléphone.',
+  'error.ROUTES_ERROR': 'Nous n’avons pas pu calculer le trajet jusqu’à cette adresse en ligne. Appelez le (514) 825-2825 et nous finaliserons votre réservation par téléphone.',
+  'error.PLACES_ERROR': 'La recherche d’adresse a eu un problème. Réessayez, ou appelez le (514) 825-2825 et nous réserverons votre ménage par téléphone.',
 
   'slots.title': 'Quand devons-nous venir?',
   'slots.loading': 'Recherche des plages libres…',
@@ -639,6 +681,7 @@ const fr: Dict = {
   'account.title': 'Mes ménages',
   'account.greeting': 'Bonjour, {name}.',
   'account.nextCount': 'Vous avez {n} ménage à venir.',
+  'account.nextCountMany': 'Vous avez {n} ménages à venir.',
   'account.noneScheduled': 'Rien de prévu pour le moment.',
   'account.upcoming': 'À venir',
   'account.past': 'Passés',
@@ -655,6 +698,9 @@ const fr: Dict = {
   'account.yourDetails': 'Vos coordonnées',
   'account.save': 'Enregistrer',
   'account.saved': 'Enregistré.',
+  'account.session': 'Session',
+  'account.signOut': 'Se déconnecter',
+  'account.signOutNote': 'Quitter R2NETTE sur cet appareil.',
   'account.saving': 'Enregistrement…',
   'account.places': 'Vos adresses',
   'account.home': 'Domicile',
@@ -693,6 +739,7 @@ const fr: Dict = {
   'account.noUpcoming': 'Aucune visite planifiée.',
   'error.CANCELLATION_WINDOW_CLOSED': 'Les modifications requièrent 24 heures de préavis. Appelez-nous et nous vous aiderons.',
   'error.ADDRESS_IN_USE': 'Cette adresse a un ménage à venir. Déplacez-le ou annulez-le d\'abord.',
+  'error.ADDRESS_HAS_HISTORY': 'Cette adresse figure dans vos ménages passés ou annulés; elle ne peut pas être retirée. Ajoutez une autre adresse et définissez-la par défaut.',
   'error.BOOKING_NOT_FOUND': "Nous n'avons pas trouvé cette réservation.",
   'footer.line': 'Ménage professionnel · Montréal',
   'fam.basic': 'Ménage de base',
@@ -705,6 +752,16 @@ const fr: Dict = {
   'phase.home': 'Adresse',
   'phase.time': 'Heure',
   'phase.confirm': 'Confirmer',
+  'phase.service': 'Ménage',
+  'phase.welcome': 'Bienvenue',
+  'phase.property': 'Logement',
+  'phase.products': 'Produits',
+  'phase.frequency': 'Rythme',
+  'phase.address': 'Adresse',
+  'phase.slots': 'Heure',
+  'phase.details': 'Coordonnées',
+  'phase.checkout': 'Confirmer',
+  'phase.confirmation': 'Terminé',
   'booking.kicker': 'Réservation en ligne',
   'booking.title': 'Votre ménage, réservé simplement du début à la fin.',
   'booking.sub': 'Choisissez vos besoins, voyez les vraies disponibilités et connaissez le prix complet avant de confirmer.',
@@ -813,27 +870,6 @@ export function formatPhoneInput(raw: string): string {
   if (d.length <= 6) return `(${d.slice(0, 3)}) ${d.slice(3)}`;
   return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
 }
-
-/**
- * The ten national digits of a Canadian mobile number, or null.
- *
- * Mirrors the server's rule so the customer is told before a request is
- * made: an optional +1 / 1 prefix is dropped, everything else must be exactly
- * ten digits with a valid area code and exchange. "51445874587" (an eleventh
- * digit typed by mistake) is null, not a silently truncated number that would
- * send the code to someone else.
- */
-export function nationalPhoneDigits(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed || !/^\+?[\d\s().-]+$/.test(trimmed)) return null;
-  const digits = trimmed.replace(/\D/g, '');
-  const national =
-    digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
-  return /^[2-9]\d{2}[2-9]\d{6}$/.test(national) ? national : null;
-}
-
-export const PHONE_FORMAT_HINT =
-  'Enter your 10-digit mobile number, for example (514) 825-2825.';
 
 export function maskPhoneDisplay(e164: string): string {
   const d = e164.replace(/\D/g, '');

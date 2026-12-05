@@ -8,6 +8,7 @@ import { integrationStatus } from '../data/repositories.js';
 import {
   validateProductionConfig,
   installGracefulShutdown,
+  notFoundHandler,
   consoleSink,
 } from './hardening.js';
 
@@ -37,6 +38,7 @@ const app = createApi({
   // The log sink makes a refused SMS visible in the container log (status
   // and GoTrue error code, never the phone) instead of a silent 503.
   verification: new SupabasePhoneAuthProvider(process.env, fetch, consoleSink),
+  phoneLogin: process.env.R2NETTE_PHONE_LOGIN === 'true',
   stripe: stripe.configured ? stripe : undefined,
   places: places.configured ? places : undefined,
   origin:
@@ -56,20 +58,40 @@ import path from 'node:path';
 const dist = path.resolve('dist');
 const pages: Record<string, string> = {
   '/book': 'index.html',
-  '/auth': 'auth.html',
-  '/login': 'auth.html',
+  '/auth': 'email.html',
+  '/login': 'email.html',
   '/verify': 'verify.html',
-  '/signup': 'signup.html',
+  '/signup': 'email.html',
   '/account': 'account.html',
   '/admin': 'admin.html',
   '/crew': 'crew.html',
+  '/phone-login': 'auth.html',
+  '/profile': 'signup.html',
+  '/commercial': 'commercial.html',
+  '/payment': 'payment.html',
+  '/terms': 'terms.html',
+  '/privacy': 'privacy.html',
 };
+// Phone sign-in is off (owner order 2026-11-12): its pages go to the email and
+// Google sign-in instead of a dead end.
+const phoneLoginPages = new Set(['/phone-login', '/verify', '/profile']);
 for (const [route, file] of Object.entries(pages)) {
   app.get(route, (_req, res) => {
+    // "/auth" used to be the Account menu link and showed the sign-in page even to a
+    // signed-in customer. The menu now goes to /account; old links and bookmarks follow it.
+    if (route === '/auth') {
+      res.redirect(302, '/account');
+      return;
+    }
+    if (process.env.R2NETTE_PHONE_LOGIN !== 'true' && phoneLoginPages.has(route)) {
+      res.redirect(302, '/login');
+      return;
+    }
     res.sendFile(path.join(dist, file));
   });
 }
 app.use(express.static(dist));
+app.use(notFoundHandler());
 
 const problems = validateProductionConfig(process.env);
 for (const p of problems) {

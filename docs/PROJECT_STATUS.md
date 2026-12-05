@@ -1,10 +1,21 @@
 # R2NETTE — Project status
 
+## 2026-10-29 — Codex — assistant OpenAI : parcours premium (branche, non déployé)
+
+PR **46** `feat/email-first-premium-20261029` : connexion courriel avec preuve distincte du téléphone, SMS après paiement positif serveur, dialogue de réservation, paiement scoped/confirmation webhook, commercial avec file opérateur, consentement facultatif, calendrier client et GPS. Audit et blocages : [rapport de reprise](experience/2026-10-29-premium-audit.md). Ne pas confondre la branche et la production ni déclarer photos/signatures/transfert/forfaits/IA tous livrés.
+
+Validation initiale : CI 40843380976 sur 5bb6460, 764 tests passés, migration PostgreSQL et conteneur vérifiés. Audit Chromium simulé mobile/ordinateur, consentement/retrait et corrections de facture documentés dans le rapport ; vérifier la CI du suivi final avant release.
+
+Dernière production revérifiée : `74434524f6b8f9348240be9e13d158d0060566c5`, Deploy 40450497185, job 122011814392, Roll exécuté, probes OK, SHA exact. Le log du 27 octobre signalait encore les fournisseurs non configurés. Nouvelle inscription à activer uniquement après preuve SMTP/Supabase et opt-in protégé ; CI complète et réel parcours requis avant release. PR43 CRM reste distincte. Dépôt non renommé (administration indisponible).
+
+
 **Verified 2026-10-16** — `takatakca/r2neet`, release branch `main`. The application is running, **but the project is not 100% production-accepted**.
 
 ## P0 incident — Contabo disk full
 
 PR #37 (`7d03a38522d82a45760aeb69e584d468128fad52`) passed main CI #38950346352, but Deploy #38950594071 FAILED: no space left on device while extracting a containerd image layer. The most recent verified deployed image remains `1a8de4abe8bf24dc0e5742070590d1fd974efe9b` (CI #38855018334, Deploy #38855160513, probes OK). PR #39 contains targeted pre-pull recovery: remove only obsolete R2NETTE immutable image tags while protecting current, rollback and target, other tenants and volumes. PR #38 PGDMP validation passed PR CI but remains open until disk recovery. Do not report the unverified SHA as live.
+
+Disk cleanup hotfix PR #39 merged at `deb7dd2680e1e0f8ae8a59e6a99d7c2576936c52` with main CI #38952475969 passed, but [Deploy #38952711773](https://github.com/takatakca/r2neet/actions/runs/38952711773) also FAILED: `Removed 0 unused old R2NETTE image tags`, `/dev/sda1` 96G used/96G with only 550M available. [Incident #40](https://github.com/takatakca/r2neet/issues/40) records safe operator disk-inspection steps. No additional automated image pulls should be triggered until storage is available. PR #38 was reconciled to the current main on this branch and must stay OPEN pending disk recovery.
 
 ## Last verified production
 
@@ -32,7 +43,7 @@ The last verified main release is **`1a8de4abe8bf24dc0e5742070590d1fd974efe9b`**
 
 The TAKATAK central identity receiver [PR #175](https://github.com/takatakca/takatak-v1/pull/175) is present in `takatak-v1` `main` (`574766b7`, 2026-10-16) but its production deployment and secrets are unverified; keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until deployed HMAC/tenant testing passes. R2NETTE keeps independent UI and tenant boundaries.
 
-**Customer phone login (2026-10-17, branch `claude/hopeful-clarke-xvwac3`, not yet merged):** the login page rejected an eleven-digit typo with "needs 10 digits" and offered no formatting; the branch formats and validates ten national digits before any request, adds a live probe of the shared TAKATAK Supabase project (phone sign-in enabled, SMS provider, auto-confirm) to `/admin#integrations`, and logs the GoTrue error code when an SMS is refused. OTP delivery itself depends on the Phone provider and Twilio being enabled on the TAKATAK Supabase project (takatak-v1 #141), which R2NETTE cannot configure; a real handset test is still required before "phone login works" may be claimed.
+**OTP diagnostics and disk admin tasks (branch `claude/hopeful-clarke-xvwac3`, rebased on main 2026-12-05, PR pending):** phone sign-in is off on r2nette.ca (decision 21), so the branch no longer touches the login page; it keeps a live probe of the shared TAKATAK Supabase project on `/admin#integrations` (phone sign-in, SMS provider, auto-confirm), GoTrue error-code logging on refused OTP sends, and the Server admin `disk-report` / `disk-reclaim` tasks for the shared Coolify disk. The October ENOSPC incident is closed: Deploy on main succeeds again (latest 43622017001, 2026-11-14).
 
 ## Canonical next step
 
