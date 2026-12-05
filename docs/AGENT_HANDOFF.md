@@ -1,5 +1,13 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-05 22:30 UTC — Claude (Anthropic) : vérification de la liste « ON2GO Go-Live » (aucun changement de code R2NETTE)
+
+- Portée : les 58 étapes de la liste go-live du 9 oct. revérifiées contre la production, GitHub (foodhubca, pppmtl, on2goca, r2neet), le Gmail takatak.ca et le Drive « 00 — Opérations TAKATAK ». Page de suivi du propriétaire mise à jour (statut, preuve et prochaine action par étape).
+- Point R2NETTE : le workflow « DNS (MochaHost) » ne gère pas les enregistrements TXT/DMARC et ses 12 exécutions du 2026-10-06 ont échoué ; les 9 DMARC manquants (`v=DMARC1; p=none;`) se font donc dans cPanel → Zone Editor. r2nette.ca a déjà son DMARC.
+- Preuve vérifiée : `foodhub.on2go.ca/api/release` = `86b3a28` à 22:17 UTC alors que `main` foodhubca = `0101cf2` (déploiement Coolify en retard ; propriétaire).
+- Rien fusionné, rien déployé, aucun courriel envoyé : un brouillon de réponse au ticket MochaHost attend le propriétaire dans Gmail.
+- Prochaine action : propriétaire — redéployer Food Hub dans Coolify et lire le journal de déploiement ; ajouter les DMARC ; choisir les logos officiels.
+
 ## 2026-11-13 (suite 2) — Claude (Anthropic) : courriel d’inscription r2nette.ca appliqué au centre TAKATAK et vérifié en direct
 
 - **Ordre du propriétaire** : le courriel d’inscription doit avoir pour sujet « OTP for r2nette.ca Sign Up » et pour corps « Your one time password is below for r2nette.ca sign up. » suivi du code, au lieu du courriel « Confirm your email address » (lien sans code) du centre.
