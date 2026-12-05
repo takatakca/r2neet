@@ -1,6 +1,6 @@
 # R2NETTE -> TAKATAK integration
 
-Status (2026-10-14): the signed outbox implementation and database migration are present in R2NETTE `main`, but production delivery remains deliberately disabled. The TAKATAK receiving PR `takatakca/takatak-v1#175` is still OPEN and must pass its independent release and signature checks before activation.
+Status (2026-12-05): R2NETTE `main` is `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI run [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) and Deploy run [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) succeeded, including the VPS roll step. The last documented live customer-auth acceptance is 2026-11-13: email-code/password registration and sign-in, TAKATAK consent and `/account` passed; live Google sign-in is still unverified and phone sign-in is intentionally disabled. TAKATAK receiver PR [#175](https://github.com/takatakca/takatak-v1/pull/175) merged 2026-10-16 at `1bbda2d`; the receiver and HMAC code are present in V1 source, but its exact production release and runtime credentials/acceptance are not proven here. Keep R2NETTE delivery disabled until those checks pass.
 
 ## Boundary
 
@@ -63,14 +63,14 @@ TAKATAK_R2NETTE_SYNC_WEBHOOK_SECRET=
 
 Production activation sequence:
 
-1. Merge and release the TAKATAK receiver PR under TAKATAK's normal release controls.
-2. Configure TAKATAK receiver variables `R2NETTE_SYNC_ENABLED=true`, `R2NETTE_SYNC_CLIENT_ID` and `R2NETTE_SYNC_WEBHOOK_SECRET`.
-3. Verify the receiver URL is reachable over HTTPS and still rejects missing/invalid signatures.
+1. Confirm TAKATAK V1 main contains the already-merged receiver PR #175, then verify the exact receiver SHA is actually deployed to production. A merged PR or green CI alone is not deployment proof.
+2. Verify the HTTPS receiver rejects missing, invalid, wrong-client, stale-timestamp and mismatched event-ID signatures; then run a controlled positive event with a non-sensitive test identity and verify tenant isolation and duplicate-event idempotency.
+3. Configure TAKATAK receiver variables `R2NETTE_SYNC_ENABLED=true`, `R2NETTE_SYNC_CLIENT_ID` and `R2NETTE_SYNC_WEBHOOK_SECRET`.
 4. Put the matching client id and secret in the R2NETTE GitHub production environment. Never paste secret values in issues, docs or chat.
 5. Set the R2NETTE URL to the deployed receiver, currently designed as `https://takatak.ca/api/integrations/r2nette/events`.
-6. Keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until both ends are configured.
-7. After the outbox migration is deployed, run `npm run sync:takatak-backfill` once in the R2NETTE application environment. It only queues deterministic current snapshots; it does not call TAKATAK and is safe to rerun.
-8. Enable the bridge, rerun the R2NETTE server setup/deploy workflow through the normal approved production gate, and verify the `takatak-sync` worker succeeds.
+6. Keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until both ends are configured and the receiver checks pass.
+7. After the outbox migration is deployed, run `npm run sync:takatak-backfill` once while delivery is still disabled. The backfill queues current snapshots and refreshes only unattempted, unclaimed `PENDING` profile events in place while preserving their event IDs; `RETRY` and `DELIVERED` payloads are never rewritten. Review any previously attempted event missing verification proof before activation.
+8. Enable the bridge through the protected production environment, run the R2NETTE server-setup/deploy workflow through the normal release gate, and verify the `takatak-sync` worker succeeds.
 9. Verify a test registration/profile update reaches TAKATAK, then a test payment summary. Do not use destructive production payment tests.
 
 ## Failure handling
@@ -197,7 +197,7 @@ Every hub call leaves from this server's IP, so the hub's per-IP limits are shar
 
 Nothing new is needed for sign-up: the callback that creates the customer already queues `CUSTOMER_REGISTERED` and `PROFILE_UPDATED`, and addresses and payment summaries queue `ADDRESS_UPDATED` / `PAYMENT_SUMMARY_UPDATED`, in the signed outbox described at the top of this file (profile fields, consent records, saved service addresses, payment status in cents). Proof, local, 2026-11-13: the browser runs created `CUSTOMER_REGISTERED` rows in `TakatakSyncEvent` for every sign-up, with `PENDING` status and no password in the payload. **Bookings are not part of this bridge** (owner scope: profile, addresses, payments); adding a bookings event needs a TAKATAK release too.
 
-Delivery is **off** until the owner turns it on, so those rows wait as `PENDING`. Owner steps, in order (the list under "Production activation sequence" above has the detail): TAKATAK receiver PR #175 merged and released; matching client id and webhook secret on both sides (`TAKATAK_R2NETTE_SYNC_CLIENT_ID`, `TAKATAK_R2NETTE_SYNC_WEBHOOK_SECRET`, `TAKATAK_R2NETTE_SYNC_URL`); `npm run sync:takatak-backfill` once (queues today's customers); then `TAKATAK_R2NETTE_SYNC_ENABLED=true` and a server-setup deploy. Never paste the secret in chat or in the repository.
+Delivery remains **disabled** until the receiver's exact production release, HMAC negative/positive checks, tenant isolation and duplicate-event handling are verified and the protected credentials are installed on both sides. Profile payloads include `email` in `verifiedFields` only when `Customer.emailVerifiedAt` is set, and `phone` only when the primary phone has `verifiedAt`; passwords, OTPs and sessions are never included. Before activation, the backfill refreshes only unattempted, unclaimed `PENDING` profile events in place and preserves each original event ID so header/body signatures remain consistent. It never rewrites `RETRY` or `DELIVERED` events because the receiver may already have seen them. Any previously attempted profile event missing email proof requires reconciliation before activation. Never paste the secret in chat or in the repository.
 
 Local check: `tests/password-policy.test.ts`, `tests/takatak-signin-provider.test.ts` (hub calls, no password in any error), `tests/takatak-consent-cookie.test.ts` (stage, intent), `tests/takatak-signin.test.ts` (steps, stage guard, limits, no password in any cookie or body); real browser: `scripts/dev/signin-browser-check.cjs` against `scripts/dev/hub-stub.cjs` (69 checks, desktop English and phone French, see `RUN.md`).
 
