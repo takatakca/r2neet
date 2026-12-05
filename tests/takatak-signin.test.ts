@@ -22,7 +22,7 @@ beforeAll(() => {
 function setup(opts: { customers?: Row[]; phones?: Row[]; googleConfigured?: boolean } = {}) {
   let clock = start;
   const defaults = { firstName: null, lastName: null, email: null, preferredLocale: 'fr', registrationCompletedAt: null, termsAcceptedAt: null,
-    privacyAcceptedAt: null, marketingConsent: false, marketingConsentUpdatedAt: null, createdAt: new Date(start), updatedAt: new Date(start) };
+    privacyAcceptedAt: null, emailVerifiedAt: null, marketingConsent: false, marketingConsentUpdatedAt: null, createdAt: new Date(start), updatedAt: new Date(start) };
   const customers: Row[] = (opts.customers ?? []).map((c) => ({ ...defaults, ...c }));
   const phones: Row[] = [...(opts.phones ?? [])];
   const sessions: Row[] = [];
@@ -58,7 +58,11 @@ function setup(opts: { customers?: Row[]; phones?: Row[]; googleConfigured?: boo
       findUnique: async ({ where }: any) => { const p = phones.find((row) => row.phoneE164 === where.phoneE164); return p ? { ...p, customer: customers.find((c) => c.id === p.customerId) } : null; },
       create: async ({ data }: any) => { phones.push({ id: `phone-${phones.length + 1}`, ...data }); return data; },
     },
-    takatakSyncEvent: { upsert: async ({ create }: any) => create },
+    takatakSyncEvent: {
+      findMany: async () => [],
+      updateMany: async () => ({ count: 0 }),
+      upsert: async ({ create }: any) => create,
+    },
   };
   prisma.$transaction = async (fn: any) => fn(prisma);
 
