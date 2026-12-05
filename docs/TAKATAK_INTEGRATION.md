@@ -1,6 +1,6 @@
 # R2NETTE -> TAKATAK integration
 
-Status (2026-12-05): R2NETTE `main` is `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI run [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) and Deploy run [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) succeeded, including the VPS roll step. The last documented live customer-auth acceptance is 2026-11-13: email-code/password registration and sign-in, TAKATAK consent and `/account` passed; live Google sign-in is still unverified and phone sign-in is intentionally disabled. TAKATAK receiver PR [#175](https://github.com/takatakca/takatak-v1/pull/175) merged 2026-10-16 at `1bbda2d`; the receiver and HMAC code are present in V1 source, but its exact production release and runtime credentials/acceptance are not proven here. Keep R2NETTE delivery disabled until those checks pass.
+Status (2026-12-05): R2NETTE `main` is `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI run [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) and Deploy run [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) succeeded, including the VPS roll step. The last documented live customer-auth acceptance is 2026-11-13: email-code/password registration and sign-in, TAKATAK consent and `/account` passed; live Google sign-in is still unverified and phone sign-in is intentionally disabled. TAKATAK receiver PR [#175](https://github.com/takatakca/takatak-v1/pull/175) merged 2026-10-16 at `1bbda2d`; the receiver and HMAC code are present in V1 source, but its exact production release and runtime credentials/acceptance are not proven here. R2NETTE identity-proof fix is [PR #71](https://github.com/takatakca/r2neet/pull/71), CI run [47581086842](https://github.com/takatakca/r2neet/actions/runs/47581086842) green (961 tests, 34 invariants); it is not yet merged. Keep R2NETTE delivery disabled until receiver and legacy-event checks pass.
 
 ## Boundary
 
@@ -17,7 +17,7 @@ R2NETTE queues the following signed events:
 - `ADDRESS_UPDATED`
 - `PAYMENT_SUMMARY_UPDATED`
 
-Profile events carry the approved identity/profile fields, verified-phone proof, consent records and saved service addresses. Payment events carry booking number, mapped payment status, integer minor units (CAD cents), refunded minor units and an optional Stripe customer reference.
+Profile events carry the approved identity/profile fields, verified-email proof only when `Customer.emailVerifiedAt` exists, verified-phone proof only when the primary phone has `verifiedAt`, consent records and saved service addresses. Payment events carry booking number, mapped payment status, integer minor units (CAD cents), refunded minor units and an optional Stripe customer reference.
 
 ## Delivery design
 
@@ -69,9 +69,50 @@ Production activation sequence:
 4. Put the matching client id and secret in the R2NETTE GitHub production environment. Never paste secret values in issues, docs or chat.
 5. Set the R2NETTE URL to the deployed receiver, currently designed as `https://takatak.ca/api/integrations/r2nette/events`.
 6. Keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until both ends are configured and the receiver checks pass.
-7. After the outbox migration is deployed, run `npm run sync:takatak-backfill` once while delivery is still disabled. The backfill queues current snapshots and refreshes only unattempted, unclaimed `PENDING` profile events in place while preserving their event IDs; `RETRY` and `DELIVERED` payloads are never rewritten. Review any previously attempted event missing verification proof before activation.
+7. After the outbox migration is deployed, run `npm run sync:takatak-backfill` once while delivery is still disabled. The backfill queues current snapshots and refreshes only unattempted, unclaimed `PENDING` profile events in place while preserving their event IDs; `RETRY` and `DELIVERED` payloads are never rewritten. Then run the read-only legacy identity preflight below; it must return zero rows before activation.
 8. Enable the bridge through the protected production environment, run the R2NETTE server-setup/deploy workflow through the normal release gate, and verify the `takatak-sync` worker succeeds.
 9. Verify a test registration/profile update reaches TAKATAK, then a test payment summary. Do not use destructive production payment tests.
+
+### Read-only legacy identity preflight
+
+The V1 receiver resolves an existing `SourceProfile` before attempting a new verified-email match. Therefore a previously attempted event without proof for the customer's current email cannot be assumed to merge correctly just because a later event carries that proof. Run this query on the R2NETTE production database after the backfill and before enabling delivery:
+
+```sql
+SELECT
+  e.status,
+  COUNT(*) AS affected_events,
+  COUNT(DISTINCT e."externalUserId") AS affected_customers
+FROM "TakatakSyncEvent" AS e
+JOIN "Customer" AS c ON c.id = e."externalUserId"
+WHERE e."eventType" IN (
+  'CUSTOMER_REGISTERED',
+  'PROFILE_UPDATED',
+  'ADDRESS_UPDATED',
+  'ACCOUNT_STATUS_UPDATED'
+)
+  AND c.email IS NOT NULL
+  AND c."emailVerifiedAt" IS NOT NULL
+  AND (
+    e.status IN ('RETRY', 'DELIVERED', 'DEAD')
+    OR (
+      e.status = 'PENDING'
+      AND (
+        e.attempts > 0
+        OR e."claimedBy" IS NOT NULL
+        OR e."claimedUntil" IS NOT NULL
+      )
+    )
+  )
+  AND NOT (
+    COALESCE(e.payload->'verifiedFields', '[]'::jsonb) ? 'email'
+    AND LOWER(BTRIM(COALESCE(e.payload->'collectedFields'->>'email', ''))) =
+        LOWER(BTRIM(c.email))
+  )
+GROUP BY e.status
+ORDER BY e.status;
+```
+
+If this query returns any row, **do not enable sync**. Reconcile the affected source-profile/master-identity links through the V1 release process first. A zero-row result means no attempted profile event for a currently verified email was found without matching email proof.
 
 ## Failure handling
 
@@ -197,7 +238,7 @@ Every hub call leaves from this server's IP, so the hub's per-IP limits are shar
 
 Nothing new is needed for sign-up: the callback that creates the customer already queues `CUSTOMER_REGISTERED` and `PROFILE_UPDATED`, and addresses and payment summaries queue `ADDRESS_UPDATED` / `PAYMENT_SUMMARY_UPDATED`, in the signed outbox described at the top of this file (profile fields, consent records, saved service addresses, payment status in cents). Proof, local, 2026-11-13: the browser runs created `CUSTOMER_REGISTERED` rows in `TakatakSyncEvent` for every sign-up, with `PENDING` status and no password in the payload. **Bookings are not part of this bridge** (owner scope: profile, addresses, payments); adding a bookings event needs a TAKATAK release too.
 
-Delivery remains **disabled** until the receiver's exact production release, HMAC negative/positive checks, tenant isolation and duplicate-event handling are verified and the protected credentials are installed on both sides. Profile payloads include `email` in `verifiedFields` only when `Customer.emailVerifiedAt` is set, and `phone` only when the primary phone has `verifiedAt`; passwords, OTPs and sessions are never included. Before activation, the backfill refreshes only unattempted, unclaimed `PENDING` profile events in place and preserves each original event ID so header/body signatures remain consistent. It never rewrites `RETRY` or `DELIVERED` events because the receiver may already have seen them. Any previously attempted profile event missing email proof requires reconciliation before activation. Never paste the secret in chat or in the repository.
+Delivery remains **disabled** until the receiver's exact production release, HMAC negative/positive checks, tenant isolation and duplicate-event handling are verified and the protected credentials are installed on both sides. The current PR #71 carries `Customer.emailVerifiedAt` into `verifiedFields` only when the email exists and has been verified; phone proof remains independent. Passwords, OTPs and sessions are never included. The backfill refreshes only unattempted, unclaimed `PENDING` profile events in place and preserves each original event ID so header/body signatures remain consistent. It never rewrites `RETRY`, `DELIVERED` or claimed events because the receiver may already have seen them. The read-only preflight above must return zero rows; otherwise stop and reconcile the existing source-profile/master-identity relationship on the V1 side. Never paste the secret in chat or in the repository.
 
 Local check: `tests/password-policy.test.ts`, `tests/takatak-signin-provider.test.ts` (hub calls, no password in any error), `tests/takatak-consent-cookie.test.ts` (stage, intent), `tests/takatak-signin.test.ts` (steps, stage guard, limits, no password in any cookie or body); real browser: `scripts/dev/signin-browser-check.cjs` against `scripts/dev/hub-stub.cjs` (69 checks, desktop English and phone French, see `RUN.md`).
 
