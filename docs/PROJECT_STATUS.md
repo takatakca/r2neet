@@ -45,9 +45,9 @@ The last verified main release is **`1a8de4abe8bf24dc0e5742070590d1fd974efe9b`**
 
 ## Operational blockers — no false successes
 
-[Issue #25](https://github.com/takatakca/r2neet/issues/25) remains open. Latest deployment still explicitly warns that Stripe live keys and signed webhook, Twilio Voice/SMS, Google Maps, dispatch origin, S3 off-host storage, and signed alert webhook are NOT configured. Phone/Google login, real card payments, off-host restore with matching encryption key, worker receipt monitoring, alert delivery and full customer/staff booking acceptance remain unproven. Integrations present in code are not evidence of activation.
+[Issue #25](https://github.com/takatakca/r2neet/issues/25) remains open. Latest deployment still warns that Stripe live keys and signed webhook, Twilio Voice/SMS, Google Maps, dispatch origin, S3 off-host storage, and signed alert webhook are NOT configured. Email-code/password sign-in, TAKATAK consent and customer account access passed live browser acceptance on 2026-11-13; live Google sign-in remains unverified and phone sign-in is intentionally disabled. Real card payments, off-host restore with matching encryption key, worker receipt monitoring, alert delivery and full customer/staff booking acceptance remain unproven. Integrations present in code are not evidence of activation.
 
-The TAKATAK central identity receiver [PR #175](https://github.com/takatakca/takatak-v1/pull/175) was open at last check; keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until deployed HMAC/tenant testing passes. R2NETTE keeps independent UI and tenant boundaries.
+The TAKATAK central identity receiver [PR #175](https://github.com/takatakca/takatak-v1/pull/175) merged on 2026-10-16. Its source code is present in V1, but the exact production release and runtime HMAC configuration have not been verified in this handoff; keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until deployed positive/negative signature, tenant-isolation and idempotency tests pass. The current R2NETTE auth-sync correction adds email verification proof and refreshes only never-attempted pending profile events without changing their IDs. R2NETTE keeps independent UI and tenant boundaries.
 
 ## Canonical next step
 
