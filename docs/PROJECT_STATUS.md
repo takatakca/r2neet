@@ -39,7 +39,7 @@ Disk cleanup hotfix PR #39 merged at `deb7dd2680e1e0f8ae8a59e6a99d7c2576936c52` 
 
 `chatgpt/s3-stream-upload-20261016` replaces the in-memory `readFileSync` backup upload with SHA-256 hashing in a bounded read stream followed by a signed stream PUT; files above the S3 5 GiB single-operation limit fail safely. New `tests/object-storage-stream.test.ts` covers request signature equivalence, streamed bytes, upload errors, and oversized file rejection. This is pending PR CI, merge, and release verification. No real off-host destination has been configured by the change.
 
-The last verified main release is **`e377fd2e426f23ba28157dbd7dfc3508ba27da6b`** (CI #47575639239; Deploy #47575815076; successful VPS roll step)., supported by [CI #38855018334](https://github.com/takatakca/r2neet/actions/runs/38855018334) and [non-skipped Deploy #38855160513](https://github.com/takatakca/r2neet/actions/runs/38855160513) with both health probes and exact SHA proof.
+The last verified main release is **`e377fd2e426f23ba28157dbd7dfc3508ba27da6b`** (CI #47575639239; Deploy #47575815076; successful VPS roll step). Public health probes were not independently re-read during this review.
 
 ## Operational blockers — no false successes
 
