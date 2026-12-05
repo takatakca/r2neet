@@ -1,5 +1,19 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-05 — Codex coordination TAKATAK : reprise durable du lot Facebook de #69
+
+Branche `codex/facebook-durable-20261205`, basée sur la tête exacte `8d9f80c9` de #69. Reproduction indépendante : deux
+services envoyaient deux réponses à la même personne; un lot de 101 messages n'en conservait que 100; aucun worker ne
+reprenait une demande acquittée avant arrêt. Correctif : réservation PostgreSQL avant envoi, récupération au démarrage,
+accusés incertains sans renvoi, lectures Lead Ads avec reprise bornée et jeton de réservation, lot complet conservé.
+La migration est additive; la création initiale n'est pas modifiée. Les paramètres fournisseurs ne changent pas.
+
+Revue indépendante terminée, dont horodatages absents, accusés Lead Ads incomplets et arrêt pendant une reprise.
+**959/959 tests PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, deux builds et concordance
+migrations/schéma réussis. [Reçu détaillé](FACEBOOK-RELIABILITY-2026-12-05.md). La CI exacte reste la porte avant fusion;
+ensuite vérifier le vrai Roll et le SHA servi. Aucun message Meta ou paiement réel émis. Intégrer cette correction
+à #69 avant sa fusion, puis constater les connexions fournisseurs réelles.
+
 ## 2026-12-05 — Claude (cloud session jolly-pascal): Facebook Page service requests + live audit
 
 - Live r2nette.ca = `b879037` (Deploy of 2026-11-14), /healthz and /readyz ok.

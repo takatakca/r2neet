@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { createHmac } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
@@ -23,6 +23,7 @@ import { classifyRoute } from '../src/api/hardening.js';
 import { integrationStatus } from '../src/data/repositories.js';
 
 const PAGE = '1234567890';
+const NOW = new Date('2026-12-05T20:00:00Z');
 const CFG: FacebookConfig = {
   appSecret: 'test-app-secret-not-real',
   verifyToken: 'verify-token-fixture-0123456789',
@@ -34,7 +35,7 @@ const sign = (raw: string, secret = CFG.appSecret) =>
 
 const message = (mid: string, psid = 'psid-1', text = 'Bonjour, un ménage samedi ?') => ({
   object: 'page',
-  entry: [{ id: PAGE, time: 1764900000000, messaging: [{ sender: { id: psid }, recipient: { id: PAGE }, timestamp: 1764900000000, message: { mid, text } }] }],
+  entry: [{ id: PAGE, time: NOW.getTime(), messaging: [{ sender: { id: psid }, recipient: { id: PAGE }, timestamp: NOW.getTime(), message: { mid, text } }] }],
 });
 const lead = (leadgenId: string) => ({
   object: 'page',
@@ -85,7 +86,7 @@ describe('Facebook webhook: pure checks', () => {
       'lead:L1',
     ]);
     const leadEvent = events[3]!;
-    expect(leadEvent.receivedAt.toISOString()).toBe(new Date(1764900000 * 1000).toISOString());
+    expect(leadEvent.receivedAt?.toISOString()).toBe(new Date(1764900000 * 1000).toISOString());
     expect(parseFacebookWebhook({ object: 'instagram', entry: [] }, PAGE)).toEqual([]);
     expect(parseFacebookWebhook(null, PAGE)).toEqual([]);
   });
@@ -105,6 +106,13 @@ describe('Facebook webhook: pure checks', () => {
       message: 'type de menage: Grand ménage\nquand: Samedi matin',
     });
     expect(leadDetails([{ name: 'first_name', values: ['Ana'] }, { name: 'last_name', values: ['Roy'] }]).contactName).toBe('Ana Roy');
+  });
+
+  it('does not acknowledge a signed batch while silently dropping messages after 100 or entries after 50', () => {
+    const payload = message('batch');
+    payload.entry[0]!.messaging = Array.from({ length: 101 }, (_, i) => message(`batch-${i}`).entry[0]!.messaging[0]!);
+    expect(parseFacebookWebhook(payload, PAGE)).toHaveLength(101);
+    expect(parseFacebookWebhook({ object: 'page', entry: Array.from({ length: 51 }, (_, i) => message(`entry-${i}`).entry[0]) }, PAGE)).toHaveLength(51);
   });
 
   it('answers in French first, then English, with the booking link', () => {
@@ -134,7 +142,7 @@ describe('Facebook webhook: pure checks', () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const ok = (async (url: URL, init: RequestInit) => {
       calls.push({ url: String(url), init });
-      return new Response(JSON.stringify({ recipient_id: 'p', message_id: 'm' }), { status: 200 });
+      return new Response(JSON.stringify({ recipient_id: 'psid-1', message_id: 'm' }), { status: 200 });
     }) as unknown as typeof fetch;
     const graph = new LiveFacebookGraph({ ...CFG, pageAccessToken: 'page-token-fixture' }, ok);
     await graph.sendMessage('psid-1', 'hi');
@@ -146,6 +154,22 @@ describe('Facebook webhook: pure checks', () => {
     const err = await new LiveFacebookGraph({ ...CFG, pageAccessToken: 'page-token-fixture' }, bad).readLead('L1').catch((e: Error) => e);
     expect(String(err)).toContain('Facebook Graph error 190');
     expect(String(err)).not.toContain('page-token-fixture');
+  });
+
+  it('does not label a send successful without a matching recipient and message receipt', async () => {
+    for (const payload of [{}, { recipient_id: 'other', message_id: 'm' }, { recipient_id: 'psid-1' }]) {
+      const fetcher = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+      await expect(new LiveFacebookGraph({ ...CFG, pageAccessToken: 'page-token-fixture' }, fetcher).sendMessage('psid-1', 'hi')).rejects.toThrow('acknowledgement');
+    }
+  });
+
+  it('requires a readable lead-field acknowledgement before marking a lead read', async () => {
+    for (const body of ['{}', '{"field_data":null}', 'not json']) {
+      const fetcher = (async () => new Response(body, { status: 200 })) as typeof fetch;
+      await expect(new LiveFacebookGraph({ ...CFG, pageAccessToken: 'page-token-fixture' }, fetcher).readLead('L1')).rejects.toThrow('acknowledgement');
+    }
+    const fetcher = (async () => new Response(JSON.stringify({ field_data: [{ name: 'full_name', values: ['Marie'] }] }), { status: 200 })) as typeof fetch;
+    expect((await new LiveFacebookGraph({ ...CFG, pageAccessToken: 'page-token-fixture' }, fetcher).readLead('L1')).contactName).toBe('Marie');
   });
 });
 
@@ -170,6 +194,7 @@ d('Facebook Page → service requests (database)', () => {
   let graph: FakeGraph;
   let service: FacebookRequestService;
   let app: ReturnType<typeof createApi>;
+  let clock = NOW;
   const OWNER = { email: 'fb-owner@example.test', password: 'MapleRiver47Sky' };
   const DISPATCH = { email: 'fb-dispatch@example.test', password: 'BlueHeron92Trail' };
 
@@ -199,9 +224,11 @@ d('Facebook Page → service requests (database)', () => {
     await prisma.$disconnect();
   });
   beforeEach(async () => {
+    vi.restoreAllMocks();
     await prisma.facebookServiceRequest.deleteMany();
+    clock = NOW;
     graph = new FakeGraph();
-    service = new FacebookRequestService(prisma, graph, 'https://r2nette.ca');
+    service = new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock);
     app = createApi({
       prisma,
       verification: new FakeVerificationProvider('123456'),
@@ -241,13 +268,150 @@ d('Facebook Page → service requests (database)', () => {
     expect(rows.every((r) => r.channel === 'MESSENGER' && r.status === 'NEW')).toBe(true);
   });
 
-  it('records a failed answer without losing the request', async () => {
+  it('preserves an uncertain answer without losing the request or retrying a possibly accepted send', async () => {
     graph.failSend = true;
     await post(message('m-fail', 'psid-9'));
     await service.idle();
     const row = await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'm-fail' } });
-    expect(row.replyStatus).toBe('FAILED');
+    expect(row.replyStatus).toBe('UNKNOWN');
     expect(row.lastError).toContain('Facebook Graph error');
+    graph.failSend = false;
+    await post(message('m-after-unknown', 'psid-9'));
+    await service.idle();
+    expect(graph.sent).toHaveLength(0);
+  });
+
+  it('recovers committed requests in a new process after the original webhook was acknowledged', async () => {
+    await service.store([...parseFacebookWebhook(message('m-crash'), PAGE), ...parseFacebookWebhook(lead('L-crash'), PAGE)]);
+    const restarted = new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock);
+    expect(await restarted.store(parseFacebookWebhook(message('m-crash'), PAGE))).toEqual([]);
+    await restarted.recoverPending();
+    expect(graph.sent).toHaveLength(1);
+    expect((await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'lead:L-crash' } })).detailStatus).toBe('READ');
+    await restarted.recoverPending();
+    expect(graph.sent).toHaveLength(1);
+  });
+
+  it('stores messages with an absent, zero or overflowing timestamp without authorizing an automatic reply', async () => {
+    for (const [index, timestamp] of [undefined, 0, Number.MAX_VALUE].entries()) {
+      const payload = message(`m-time-${index}`, `psid-time-${index}`);
+      Object.assign(payload.entry[0]!.messaging[0]!, { timestamp });
+      const events = parseFacebookWebhook(payload, PAGE);
+      expect(events[0]!.receivedAt).toBeNull();
+      service.followUp(await service.store(events));
+    }
+    await service.idle();
+    await new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock).recoverPending();
+    const rows = await prisma.facebookServiceRequest.findMany();
+    expect(rows).toHaveLength(3);
+    expect(rows.every(row => row.replyStatus === 'SKIPPED' && row.lastError?.includes('timestamp'))).toBe(true);
+    expect(graph.sent).toHaveLength(0);
+  });
+
+  it('keeps the active recovery promise while its database scan is delayed', async () => {
+    await service.store(parseFacebookWebhook(message('m-scan-delayed'), PAGE));
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let scans = 0;
+    const delayed = prisma.$extends({ query: { facebookServiceRequest: {
+      async findMany({ args, query }) {
+        if (args.take === 100) { scans++; await gate; }
+        return query(args);
+      },
+    } } });
+    const recovering = new FacebookRequestService(delayed as unknown as PrismaClient, graph, 'https://r2nette.ca', () => clock);
+    const first = recovering.recoverPending();
+    const shutdownWait = recovering.recoverPending();
+    expect(shutdownWait).toBe(first);
+    release();
+    await shutdownWait;
+    expect(scans).toBe(1);
+    expect(graph.sent).toHaveLength(1);
+  });
+
+  it('reserves one reply across two independent workers before either Graph call is acknowledged', async () => {
+    const ids = await service.store([...parseFacebookWebhook(message('m-race-a'), PAGE), ...parseFacebookWebhook(message('m-race-b'), PAGE)]);
+    const second = new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock);
+    let release!: () => void;
+    const response = new Promise<void>(resolve => { release = resolve; });
+    graph.sendMessage = async (psid, text) => { graph.sent.push({ psid, text }); await response; };
+    service.followUp([ids[0]!]); second.followUp([ids[1]!]);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    release();
+    await Promise.all([service.idle(), second.idle()]);
+    expect(graph.sent).toHaveLength(1);
+    expect((await prisma.facebookServiceRequest.findMany()).map(row => row.replyStatus).sort()).toEqual(['SENT', 'SKIPPED']);
+  });
+
+  it('does not resend after Graph accepted the message but persisting its receipt failed', async () => {
+    const failReceipt = prisma.$extends({ query: { facebookServiceRequest: {
+      update({ args, query }) {
+        if (args.data.replyStatus === 'SENT') throw new Error('injected database outage after send');
+        return query(args);
+      },
+    } } });
+    const interrupted = new FacebookRequestService(failReceipt as unknown as PrismaClient, graph, 'https://r2nette.ca', () => clock);
+    interrupted.followUp(await interrupted.store(parseFacebookWebhook(message('m-lost-receipt'), PAGE)));
+    await interrupted.idle();
+    const restarted = new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock);
+    await restarted.recoverPending();
+    await restarted.store(parseFacebookWebhook(message('m-after-lost-receipt'), PAGE));
+    await restarted.recoverPending();
+    expect(graph.sent).toHaveLength(1);
+    expect((await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'm-lost-receipt' } })).replyStatus).toBe('UNKNOWN');
+  });
+
+  it('keeps a committed send reservation uncertain after a crash and does not send outside the original window', async () => {
+    const ids = await service.store(parseFacebookWebhook(message('m-reserved'), PAGE));
+    await prisma.facebookServiceRequest.update({ where: { id: ids[0] }, data: { replyStatus: 'SENDING', repliedAt: clock } });
+    const delayed = message('m-too-old', 'psid-old');
+    delayed.entry[0]!.messaging[0]!.timestamp = NOW.getTime() - 25 * 3600_000;
+    await service.store([...parseFacebookWebhook(message('m-after-reserved'), PAGE), ...parseFacebookWebhook(delayed, PAGE)]);
+    await new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock).recoverPending();
+    expect(graph.sent).toHaveLength(0);
+    expect((await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'm-too-old' } })).replyStatus).toBe('SKIPPED');
+  });
+
+  it('recovers work stored before a page token was available', async () => {
+    const unconfigured = new FacebookRequestService(prisma, null, 'https://r2nette.ca', () => clock);
+    await unconfigured.store([...parseFacebookWebhook(message('m-token-later'), PAGE), ...parseFacebookWebhook(lead('L-token-later'), PAGE)]);
+    await service.recoverPending();
+    expect(graph.sent).toHaveLength(1);
+    expect((await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'lead:L-token-later' } })).detailStatus).toBe('READ');
+  });
+
+  it('retries a failed read with durable backoff across restarts, then stops at three failed attempts', async () => {
+    const read = vi.spyOn(graph, 'readLead').mockRejectedValue(new Error('temporary network failure'));
+    await post(lead('L-retry'));
+    await service.idle();
+    let row = await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'lead:L-retry' } });
+    expect(row.detailStatus).toBe('PENDING'); expect(row.detailAttempts).toBe(1);
+    await service.recoverPending(); expect(read).toHaveBeenCalledTimes(1);
+    clock = new Date(NOW.getTime() + 31_000);
+    await new FacebookRequestService(prisma, graph, 'https://r2nette.ca', () => clock).recoverPending();
+    clock = new Date(clock.getTime() + 61_000);
+    await service.recoverPending();
+    await service.recoverPending();
+    row = await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'lead:L-retry' } });
+    expect(row.detailStatus).toBe('FAILED'); expect(row.detailAttempts).toBe(3);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('fences a stale read worker after lease recovery so it cannot overwrite the newer result', async () => {
+    let finishOld!: (value: LeadDetails) => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>(resolve => { readStarted = resolve; });
+    graph.readLead = () => { readStarted(); return new Promise<LeadDetails>(resolve => { finishOld = resolve; }); };
+    const ids = await service.store(parseFacebookWebhook(lead('L-lease'), PAGE));
+    service.followUp(ids); await started;
+    clock = new Date(NOW.getTime() + 31_000);
+    const newGraph = new FakeGraph();
+    newGraph.lead = { ...newGraph.lead, contactName: 'New verified result' };
+    await new FacebookRequestService(prisma, newGraph, 'https://r2nette.ca', () => clock).recoverPending();
+    finishOld({ ...newGraph.lead, contactName: 'Stale result' });
+    await service.idle();
+    const row = await prisma.facebookServiceRequest.findUniqueOrThrow({ where: { externalId: 'lead:L-lease' } });
+    expect(row.contactName).toBe('New verified result'); expect(row.detailStatus).toBe('READ');
   });
 
   it('reads a Lead Ads form into the request', async () => {

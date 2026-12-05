@@ -16,7 +16,29 @@ FR d’abord, English below.
 - Sans paramètres `FACEBOOK_*`, le webhook répond 503 et la carte « Facebook Page » de /admin › Integrations reste
   NOT CONFIGURED.
 
-## Gestes du propriétaire (une fois)
+## Fiabilité de la réception (revue du 5 décembre 2026)
+
+La demande est conservée en base avant la réponse au webhook. Un worker reprend les demandes non traitées au
+démarrage et toutes les 15 secondes. Les identifiants Facebook restent uniques; tous les événements valides d'un lot
+sont conservés, dans la limite du corps HTTP de 512 Ko.
+
+La réponse Messenger est réservée dans une transaction PostgreSQL, par Page et par personne, avant l'appel Graph.
+Deux instances ne peuvent donc pas réserver deux réponses automatiques dans les mêmes 24 heures. Une demande arrivée
+trop tard ne rouvre pas la fenêtre de réponse de Meta. Un horodatage absent, nul ou invalide conserve la demande pour
+suivi humain, sans autoriser de réponse automatique. Si l'appel ou son accusé est incertain, aucun renvoi automatique
+n'est fait : l'équipe doit vérifier la conversation Facebook avant une intervention manuelle. Un statut réservé
+après un arrêt peut correspondre à un envoi non effectué ou accepté dont l'accusé manque; il ne prouve pas une livraison.
+
+Les champs Lead Ads sont relus après une panne, avec au plus trois tentatives et des délais persistants. Un jeton de
+réservation empêche un ancien worker de remplacer les champs récupérés par sa relève. Après trois échecs, la demande
+reste visible pour revue par l'équipe. Une réponse HTTP 200 sans tableau de champs lisible ne vaut pas lecture réussie.
+
+Source fournisseur : [fenêtre standard de Messenger](https://developers.facebook.com/docs/messenger-platform/send-messages/).
+Les tests PostgreSQL et les fournisseurs simulés vérifient la reprise du code; ils ne remplacent pas la connexion de la
+Page et la réception d'une vraie demande. La version Graph reste `v21.0`, encore supportée jusqu'au 21 janvier 2027
+selon le [calendrier Meta](https://developers.facebook.com/docs/graph-api/changelog/versions/); prévoir sa migration avant cette date.
+
+## Connexion de la Page (une fois)
 
 1. **developers.facebook.com** › votre application R2NETTE (type Entreprise) :
    - Paramètres › De base : URL de politique de confidentialité `https://r2nette.ca/privacy`, URL des instructions de

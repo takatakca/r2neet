@@ -1075,7 +1075,7 @@ async function commercialPage(){
 }
 /* ---------------- Facebook Page service requests ---------------- */
 const FB_STATUS = {NEW:'Nouvelle', CONTACTED:'Contactée', BOOKED:'Réservée', CLOSED:'Fermée'};
-const FB_REPLY = {SENT:'Lien de réservation envoyé', SKIPPED:'Pas de réponse auto (déjà envoyée aujourd’hui)', FAILED:'Réponse auto échouée', NOT_CONFIGURED:'Réponse auto non configurée', NONE:'Réponse auto en cours'};
+const FB_REPLY = {SENT:'Réponse acceptée par Facebook', SKIPPED:'Pas de nouvelle réponse automatique', FAILED:'Réponse à vérifier dans Messenger', UNKNOWN:'Accusé manquant : vérifier Messenger avant de répondre', SENDING:'Envoi réservé : vérifier Messenger si cet état persiste', NOT_CONFIGURED:'En attente de connexion de la Page', NONE:'Réponse en attente'};
 async function facebookPage(){
   const el = document.getElementById('facebook');
   try{
@@ -1084,7 +1084,7 @@ async function facebookPage(){
     const fmt = iso => new Intl.DateTimeFormat('fr-CA',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Toronto'}).format(new Date(iso));
     el.innerHTML = `<div class="hdr"><div><h1>Facebook · demandes de service</h1><div class="sub">Messenger et formulaires Lead Ads de la Page R2NETTE. Rien n’est réservé ni facturé depuis Facebook : la personne reçoit le lien de réservation (prix fixe, taxes affichées avant de confirmer).</div></div>
       ${owner && data.connected ? '<button type="button" class="btn" id="fbSubscribe">Abonner la Page à l’application</button>' : ''}</div>
-      ${data.connected ? '' : '<div class="panel">Facebook n’est pas encore connecté (paramètres FACEBOOK_* manquants). Voir Integrations.</div>'}
+      ${data.connected ? '' : '<div class="panel">Facebook n’est pas encore connecté. Voir Integrations.</div>'}
       ${data.requests.map(r=>`<article class="panel"><h2>${esc(r.contactName || (r.channel==='LEAD_AD'?'Formulaire Facebook':'Message Messenger'))}</h2>
         <p>${r.channel==='LEAD_AD'?'Lead Ads':'Messenger'} · ${esc(fmt(r.receivedAt))} · <b>${esc(FB_STATUS[r.status]||r.status)}</b></p>
         ${r.email||r.phone?`<p>${esc(r.email||'')} ${r.phone?'· '+esc(r.phone):''}</p>`:''}
