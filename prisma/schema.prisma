@@ -1297,3 +1297,43 @@ model PrivacyConsent {
   recordedAt DateTime @default(now())
   @@index([visitorHash, recordedAt])
 }
+
+/// A service request that reached the R2NETTE Facebook Page: a Messenger
+/// message or a Lead Ads form. Stored once per Facebook id (idempotent:
+/// Facebook retries deliveries), queued for staff, never auto-booked.
+model FacebookServiceRequest {
+  id           String   @id @default(uuid())
+  /// MESSENGER or LEAD_AD.
+  channel      String
+  pageId       String
+  /// Messenger message id (mid) or Lead Ads leadgen id. Unique: a retried
+  /// delivery cannot create a second request.
+  externalId   String   @unique
+  /// Page-scoped sender id, needed to answer in Messenger. Never sent to the browser.
+  senderPsid   String?
+  contactName  String?
+  email        String?
+  phone        String?
+  message      String
+  leadFormId   String?
+  /// NEW, CONTACTED, BOOKED or CLOSED.
+  status       String   @default("NEW")
+  /// NONE, NOT_CONFIGURED, SENDING, SENT, SKIPPED or UNKNOWN; a reserved/uncertain send is never retried.
+  replyStatus  String   @default("NONE")
+  repliedAt    DateTime?
+  /// For a lead: PENDING/PROCESSING with a fenced lease, then READ or FAILED after bounded retries.
+  detailStatus String   @default("READ")
+  detailAttempts Int    @default(0)
+  detailLeaseToken String?
+  detailNextAttemptAt DateTime?
+  lastError    String?
+  receivedAt   DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([senderPsid, createdAt])
+  @@index([pageId, senderPsid, repliedAt])
+  @@index([replyStatus, receivedAt])
+  @@index([detailStatus, detailNextAttemptAt])
+}

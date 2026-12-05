@@ -177,6 +177,7 @@ select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;backgroun
     <a href="#roster" data-nav="roster">Staff &amp; Cleaners</a>
     <a href="#callbacks" data-nav="callbacks">Callbacks</a>
     <a href="#commercial" data-nav="commercial">Commercial</a>
+    <a href="#facebook" data-nav="facebook">Facebook</a>
     <a href="#billing" data-nav="billing">Billing</a>
     <div class="grp" data-group="content">Content</div>
     <a href="#reviews" data-nav="reviews">Reviews</a>
@@ -193,6 +194,7 @@ select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;backgroun
     <div id="roster" class="page"></div>
     <div id="callbacks" class="page"></div>
     <div id="commercial" class="page"></div>
+    <div id="facebook" class="page"></div>
     <div id="billing" class="page"></div>
     <div id="reviews" class="page"></div>
     <div id="integrations" class="page"></div>
@@ -213,6 +215,7 @@ const NAV_PERMISSION = {
   roster: 'dispatch.view',
   callbacks: 'callbacks.view',
   commercial: 'callbacks.view',
+  facebook: 'callbacks.view',
   billing: 'dashboard.view',
   reviews: 'reviews.view',
   integrations: 'integrations.view',
@@ -256,7 +259,7 @@ function applyRole(){
     if(ok && !firstVisible) firstVisible = a.dataset.nav;
   }
   // A section heading with nothing under it is noise; hide it too.
-  const GROUPS = { ops:['dashboard','dispatch','roster','callbacks','commercial','billing'], content:['reviews'], setup:['integrations','cutover','security','operations'] };
+  const GROUPS = { ops:['dashboard','dispatch','roster','callbacks','commercial','facebook','billing'], content:['reviews'], setup:['integrations','cutover','security','operations'] };
   for(const [group, items] of Object.entries(GROUPS)){
     const heading = document.querySelector(`.grp[data-group="${group}"]`);
     if(heading) heading.hidden = !items.some(i => NAV_PERMISSION[i] === null || allowed.has(NAV_PERMISSION[i]));
@@ -1070,6 +1073,35 @@ async function commercialPage(){
  el.onclick=async event=>{const b=event.target.closest('[data-commercial-id]');if(!b)return;b.disabled=true;try{await api('/api/v1/admin/commercial/'+encodeURIComponent(b.dataset.commercialId),{method:'PATCH',body:JSON.stringify({status:b.dataset.commercialStatus})});await commercialPage();}catch(e){b.disabled=false;alert(e.message);}};
  }catch(e){err(el,e);}
 }
+/* ---------------- Facebook Page service requests ---------------- */
+const FB_STATUS = {NEW:'Nouvelle', CONTACTED:'Contactée', BOOKED:'Réservée', CLOSED:'Fermée'};
+const FB_REPLY = {SENT:'Réponse acceptée par Facebook', SKIPPED:'Pas de nouvelle réponse automatique', FAILED:'Réponse à vérifier dans Messenger', UNKNOWN:'Accusé manquant : vérifier Messenger avant de répondre', SENDING:'Envoi réservé : vérifier Messenger si cet état persiste', NOT_CONFIGURED:'En attente de connexion de la Page', NONE:'Réponse en attente'};
+async function facebookPage(){
+  const el = document.getElementById('facebook');
+  try{
+    const data = await api('/api/v1/admin/facebook-requests');
+    const owner = (ME?.permissions ?? []).includes('staff.manage');
+    const fmt = iso => new Intl.DateTimeFormat('fr-CA',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Toronto'}).format(new Date(iso));
+    el.innerHTML = `<div class="hdr"><div><h1>Facebook · demandes de service</h1><div class="sub">Messenger et formulaires Lead Ads de la Page R2NETTE. Rien n’est réservé ni facturé depuis Facebook : la personne reçoit le lien de réservation (prix fixe, taxes affichées avant de confirmer).</div></div>
+      ${owner && data.connected ? '<button type="button" class="btn" id="fbSubscribe">Abonner la Page à l’application</button>' : ''}</div>
+      ${data.connected ? '' : '<div class="panel">Facebook n’est pas encore connecté. Voir Integrations.</div>'}
+      ${data.requests.map(r=>`<article class="panel"><h2>${esc(r.contactName || (r.channel==='LEAD_AD'?'Formulaire Facebook':'Message Messenger'))}</h2>
+        <p>${r.channel==='LEAD_AD'?'Lead Ads':'Messenger'} · ${esc(fmt(r.receivedAt))} · <b>${esc(FB_STATUS[r.status]||r.status)}</b></p>
+        ${r.email||r.phone?`<p>${esc(r.email||'')} ${r.phone?'· '+esc(r.phone):''}</p>`:''}
+        <p style="white-space:pre-wrap">${esc(r.message)}</p>
+        <p style="color:var(--muted);font-size:13px">${r.channel==='MESSENGER'?esc(FB_REPLY[r.replyStatus]||r.replyStatus):(r.detailStatus==='READ'?'Formulaire lu':'Formulaire non lu')}${r.lastError?' · '+esc(r.lastError):''}${r.channel==='MESSENGER'?' · répondre dans la boîte de réception de la Page':''}</p>
+        <div class="acts">${['CONTACTED','BOOKED','CLOSED'].filter(s=>s!==r.status).map(s=>`<button type="button" class="btn" data-fb-id="${esc(r.id)}" data-fb-status="${s}">${esc(FB_STATUS[s])}</button>`).join('')}</div></article>`).join('')}
+      ${data.requests.length ? '' : '<div class="panel">Aucune demande Facebook pour l’instant.</div>'}`;
+    el.onclick = async event => {
+      const sub = event.target.closest('#fbSubscribe');
+      if(sub){ sub.disabled=true; try{ await api('/api/v1/admin/facebook/subscribe',{method:'POST',body:'{}'}); sub.textContent='Page abonnée ✓'; }catch(e){ sub.disabled=false; alert(e.message); } return; }
+      const b = event.target.closest('[data-fb-id]'); if(!b) return;
+      b.disabled = true;
+      try{ await api('/api/v1/admin/facebook-requests/'+encodeURIComponent(b.dataset.fbId),{method:'PATCH',body:JSON.stringify({status:b.dataset.fbStatus})}); await facebookPage(); }
+      catch(e){ b.disabled=false; alert(e.message); }
+    };
+  }catch(e){ err(el,e); }
+}
 /* ---------------- routing ---------------- */
 function route(){
   const id = (location.hash || '#dashboard').slice(1);
@@ -1080,6 +1112,7 @@ function route(){
     case 'roster': rosterPage(); break;
     case 'callbacks': callbacksPage(); break;
     case 'commercial': commercialPage(); break;
+    case 'facebook': facebookPage(); break;
     case 'billing': billingPage(); break;
     case 'reviews': reviewsPage(); break;
     case 'integrations': integrationsPage(); break;

@@ -5,6 +5,8 @@ import { LiveStripeProvider } from '../payments/stripe-provider.js';
 import { GooglePlacesProvider } from '../integrations/places.js';
 import { resolveDatabase } from '../db/safety.js';
 import { integrationStatus } from '../data/repositories.js';
+import { FacebookRequestService } from './facebook.js';
+import { facebookConfigFromEnv, liveFacebookGraph } from '../integrations/facebook.js';
 import { validateProductionConfig, installGracefulShutdown, notFoundHandler } from './hardening.js';
 
 /**
@@ -18,11 +20,15 @@ const prisma = new PrismaClient();
 
 const stripe = new LiveStripeProvider();
 const places = new GooglePlacesProvider();
+const facebookConfig = facebookConfigFromEnv();
+const facebookGraph = liveFacebookGraph(facebookConfig);
+const facebookRequests = new FacebookRequestService(prisma, facebookGraph, process.env.PUBLIC_URL ?? 'https://r2nette.ca');
 
 let shuttingDown = false;
 
 const app = createApi({
   prisma,
+  facebook: { config: facebookConfig, graph: facebookGraph, service: facebookRequests },
   hardening: {
     enabled: true,
     hsts: process.env.NODE_ENV === 'production',
@@ -32,7 +38,10 @@ const app = createApi({
   },
   verification: new SupabasePhoneAuthProvider(),
   phoneLogin: process.env.R2NETTE_PHONE_LOGIN === 'true',
-  stripe: stripe.configured ? stripe : undefined,
+  // No test mode in production (owner order 2026-12-05): a sk_test_ key leaves
+  // card payment NOT_CONFIGURED instead of taking fake payments; the site keeps
+  // running and bookings stay pay-after-service.
+  stripe: stripe.configured && !(process.env.NODE_ENV === 'production' && stripe.isTestMode) ? stripe : undefined,
   places: places.configured ? places : undefined,
   origin:
     process.env.BUSINESS_ORIGIN_LAT && process.env.BUSINESS_ORIGIN_LNG
@@ -104,9 +113,20 @@ const server = app.listen(port, host, () => {
   }
 });
 
+let facebookRecovery: Promise<void> = Promise.resolve();
+const recoverFacebook = () => {
+  facebookRecovery = facebookRequests.recoverPending().catch(() => console.error('[facebook] Recovery deferred; persisted work will be checked again.'));
+};
+recoverFacebook();
+const facebookTimer = setInterval(recoverFacebook, 15_000);
+facebookTimer.unref();
+
 const shutdown = installGracefulShutdown({
   server,
   onDrain: async () => {
+    clearInterval(facebookTimer);
+    await facebookRecovery;
+    await facebookRequests.idle();
     await prisma.$disconnect();
   },
 });

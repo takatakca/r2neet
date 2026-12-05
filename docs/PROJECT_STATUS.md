@@ -1,5 +1,11 @@
 # R2NETTE — Project status
 
+## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
+
+Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).
+
+Suite : CI exacte, intégration de la correction à #69 puis candidat complet vers main; après publication, recevoir le vrai Roll et le SHA public. La connexion Meta, les clés Stripe live et les parcours réels restent à certifier. Aucun message ou paiement réel créé par cette revue.
+
 ## 2026-10-29 — Codex — assistant OpenAI : parcours premium (branche, non déployé)
 
 PR **46** `feat/email-first-premium-20261029` : connexion courriel avec preuve distincte du téléphone, SMS après paiement positif serveur, dialogue de réservation, paiement scoped/confirmation webhook, commercial avec file opérateur, consentement facultatif, calendrier client et GPS. Audit et blocages : [rapport de reprise](experience/2026-10-29-premium-audit.md). Ne pas confondre la branche et la production ni déclarer photos/signatures/transfert/forfaits/IA tous livrés.

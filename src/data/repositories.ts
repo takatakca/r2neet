@@ -183,6 +183,12 @@ export const INTEGRATIONS: IntegrationDescriptor[] = [
     requiredEnv: ['AI_PROVIDER_API_KEY'],
     blocks: 'Free-text concierge. Guided buttons keep working without it.',
   },
+  {
+    key: 'facebook_page',
+    label: 'Facebook Page (Messenger + Lead Ads)',
+    requiredEnv: ['FACEBOOK_APP_SECRET', 'FACEBOOK_VERIFY_TOKEN', 'FACEBOOK_PAGE_ID', 'FACEBOOK_PAGE_ACCESS_TOKEN'],
+    blocks: 'Service requests from the Facebook Page, the automatic Messenger answer with the booking link',
+  },
 ];
 
 export interface IntegrationState {
