@@ -1,5 +1,15 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-05 — GPT-6 (ChatGPT) — P0 TAKATAK verified-email identity sync
+
+- **Main/deploy checkpoint:** R2NETTE main `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) passed and Deploy [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) completed successfully with the VPS roll step. Public `/healthz` and `/readyz` were not independently re-read in this review.
+- **Authentication acceptance:** the 2026-11-13 live browser handoff recorded email-code/password registration and sign-in, TAKATAK consent and customer account access passing. Live Google sign-in remains unverified; phone sign-in is intentionally disabled.
+- **Root cause:** `Customer.emailVerifiedAt` is populated by the TAKATAK sign-in and email-first flows, but the R2NETTE profile-event builder previously emitted only phone verification in `verifiedFields`. TAKATAK could therefore receive a verified email without the proof needed to match the existing master identity.
+- **Active branch:** `codex/takatak-email-proof-sync-20261205`. The code adds `emailVerifiedAt` to the profile snapshot and includes `email` in `verifiedFields` only when both the email and verification timestamp exist; phone proof remains independent.
+- **Outbox safety:** the branch refreshes only unclaimed `PENDING` profile events with `attempts=0`, preserving the existing event ID in the payload so the HMAC header/body remain aligned. `RETRY`, `DELIVERED` and claimed events are never rewritten because the receiver may already have seen them. A DB test covers this distinction. CI/PR result still pending at this handoff.
+- **Receiver status:** TAKATAK V1 PR [#175](https://github.com/takatakca/takatak-v1/pull/175) merged 2026-10-16 at `1bbda2d0860dc77ec4a775904ab44e7a442874ff`. V1 main currently reads `07da0f117e8ad178b806c39ab629bf29223bbaa9`; its production deploy run [47579937000](https://github.com/takatakca/takatak-v1/actions/runs/47579937000) was **skipped**, staging migration reconciliation [47579937011](https://github.com/takatakca/takatak-v1/actions/runs/47579937011) failed, and the successful image build [47579135869](https://github.com/takatakca/takatak-v1/actions/runs/47579135869) is build-only. The receiver is present in source but is **not proven live in production**.
+- **Activation gate:** keep `TAKATAK_R2NETTE_SYNC_ENABLED=false`. First pass this branch CI and merge/deploy R2NETTE; then prove the exact V1 receiver release, invalid/missing signature rejection, valid signed acceptance, tenant isolation and duplicate-event idempotency. Install matching protected client ID/webhook secret on both sides, run backfill while delivery is off, inspect any attempted legacy events missing email proof, and only then enable. Never place secret values in code, docs, logs or chat.
+
 ## 2026-12-05 — Codex coordination TAKATAK : reprise durable du lot Facebook de #69
 
 Branche `codex/facebook-durable-20261205`, basée sur la tête exacte `8d9f80c9` de #69. Reproduction indépendante : deux
