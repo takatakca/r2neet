@@ -1,4 +1,6 @@
 import { commercialRoutes } from './commercial.js';
+import { FacebookRequestService, facebookWebhookRoutes } from './facebook.js';
+import { facebookConfigFromEnv, liveFacebookGraph, type FacebookConfig, type FacebookGraph } from '../integrations/facebook.js';
 import { publicProfiles } from './public-experience.js';
 import { emailFirstRoutes } from './email-first.js';
 import { SupabaseEmailAuthProvider, type EmailAuthProvider } from '../identity/email-auth.js';
@@ -357,6 +359,11 @@ export interface ApiDeps {
   now?: () => Date;
   /** Twilio Voice for the callback dialler. Unset = queue for a manual call. */
   voice?: VoiceProvider | null;
+  /**
+   * Facebook Page service requests. Omitted = read from the environment
+   * (FACEBOOK_*); null config = the webhook answers 503 NOT_CONFIGURED.
+   */
+  facebook?: { config: FacebookConfig | null; graph: FacebookGraph | null; service?: FacebookRequestService };
 }
 
 declare global {
@@ -437,6 +444,13 @@ export function createApi(deps: ApiDeps) {
   // The webhook needs the RAW body: signature verification is over exact
   // bytes, and JSON round-tripping would change them.
   app.use('/api/v1/stripe/webhook', express.raw({ type: '*/*' }));
+  // Facebook Page webhook: signed over the raw body too, so before express.json().
+  const facebookConfig = deps.facebook ? deps.facebook.config : facebookConfigFromEnv();
+  const facebookGraph = deps.facebook ? deps.facebook.graph : liveFacebookGraph(facebookConfig);
+  const facebookRequests =
+    deps.facebook?.service ??
+    new FacebookRequestService(prisma, facebookGraph, publicUrl ?? 'https://r2nette.ca', now);
+  app.use(facebookWebhookRoutes(facebookConfig, facebookRequests));
   app.use(express.json());
   app.use(cookieParser());
 
@@ -2509,7 +2523,7 @@ export function createApi(deps: ApiDeps) {
         where: { id: 'default' },
       });
       const body: Record<string, unknown> = {
-        publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? null,
+        publishableKey: paymentService ? (process.env.STRIPE_PUBLISHABLE_KEY ?? null) : null,
         currency: 'CAD',
         country: 'CA',
         configured: Boolean(paymentService),
@@ -2822,7 +2836,7 @@ export function createApi(deps: ApiDeps) {
    * Staff routes live in createOpsApi. They were previously only mounted
    * in tests, which meant /admin and /crew had a UI and no working API.
    */
-  app.use(createOpsApi({ prisma, voice: deps.voice ?? null, now }));
+  app.use(createOpsApi({ prisma, voice: deps.voice ?? null, now, facebookGraph }));
 
   /* ---------------- errors ---------------- */
 

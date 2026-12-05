@@ -268,6 +268,8 @@ export function rateLimit(limiter: RateLimiter, enabled = true): RequestHandler 
     if (!enabled) return next();
     // Stripe webhooks are signed and must never be dropped for volume.
     if (req.path.endsWith('/stripe/webhook')) return next();
+    // Same for the signed Facebook Page deliveries (the GET handshake is still limited).
+    if (req.method === 'POST' && req.path.endsWith('/facebook/webhook')) return next();
 
     const cls = classifyRoute(req.path, req.method);
     const rule = RATE_RULES[cls]!;
@@ -564,7 +566,7 @@ export function validateProductionConfig(
   if (env.STRIPE_SECRET_KEY?.startsWith('sk_test_')) {
     problems.push({
       severity: 'WARN',
-      message: 'Stripe is in TEST mode. Real payments will not be taken.',
+      message: 'Stripe is in TEST mode: card payment stays off in production until live keys (sk_live_) are set.',
     });
   }
   if (!env.STRIPE_WEBHOOK_SECRET && env.STRIPE_SECRET_KEY) {

@@ -32,7 +32,10 @@ const app = createApi({
   },
   verification: new SupabasePhoneAuthProvider(),
   phoneLogin: process.env.R2NETTE_PHONE_LOGIN === 'true',
-  stripe: stripe.configured ? stripe : undefined,
+  // No test mode in production (owner order 2026-12-05): a sk_test_ key leaves
+  // card payment NOT_CONFIGURED instead of taking fake payments; the site keeps
+  // running and bookings stay pay-after-service.
+  stripe: stripe.configured && !(process.env.NODE_ENV === 'production' && stripe.isTestMode) ? stripe : undefined,
   places: places.configured ? places : undefined,
   origin:
     process.env.BUSINESS_ORIGIN_LAT && process.env.BUSINESS_ORIGIN_LNG

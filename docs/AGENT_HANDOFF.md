@@ -1,5 +1,16 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-05 — Claude (cloud session jolly-pascal): Facebook Page service requests + live audit
+
+- Live r2nette.ca = `b879037` (Deploy of 2026-11-14), /healthz and /readyz ok.
+- Booking: `/api/v1/quotes` returns fixed price + TPS 5 % + TVQ 9,975 %; the booking page shows them before « Confirmer ».
+- Stripe: code complete, production `payment-config` says `configured:false` (no keys). Bookings are pay-after-service
+  until the owner adds **live** keys (`sk_live_`/`pk_live_` + `STRIPE_WEBHOOK_SECRET`, endpoint
+  `https://r2nette.ca/api/v1/stripe/webhook`). A `sk_test_` key now leaves card payment off in production.
+- Facebook: new signed webhook `/api/v1/facebook/webhook`, queue in /admin › Facebook. Owner steps: `docs/FACEBOOK_PAGE.md`.
+- Next: merge the PR → Deploy → check `/api/v1/facebook/webhook` answers 503 until the `FACEBOOK_*` secrets exist, then 200
+  on the Meta handshake.
+
 ## 2026-11-13 (suite 2) — Claude (Anthropic) : courriel d’inscription r2nette.ca appliqué au centre TAKATAK et vérifié en direct
 
 - **Ordre du propriétaire** : le courriel d’inscription doit avoir pour sujet « OTP for r2nette.ca Sign Up » et pour corps « Your one time password is below for r2nette.ca sign up. » suivi du code, au lieu du courriel « Confirm your email address » (lien sans code) du centre.
