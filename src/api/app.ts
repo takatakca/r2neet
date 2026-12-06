@@ -2027,10 +2027,11 @@ export function createApi(deps: ApiDeps) {
       // only honoured when no address is supplied (legacy/dev path).
       let distanceKm = input.distanceKm ?? 0;
       if (input.addressId) {
+        const customerId = requireCustomer(req);
         const addr = await prisma.customerAddress.findUnique({
           where: { id: input.addressId },
         });
-        if (!addr || (req.customerId && addr.customerId !== req.customerId)) {
+        if (!addr || addr.customerId !== customerId) {
           throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown address.');
         }
         if (deps.places && addr.placeId) {
@@ -2429,6 +2430,9 @@ export function createApi(deps: ApiDeps) {
       // Place Details ends the session; the next search must use a new token.
       tokens.retire(sid);
 
+      // Validate the trip before saving the address or queueing a profile update.
+      const route = await provider.computeRoute(origin, { placeId });
+
       const saved = await prisma.$transaction(async (transaction) => {
         const created = await transaction.customerAddress.create({
           data: {
@@ -2455,10 +2459,6 @@ export function createApi(deps: ApiDeps) {
         );
         return created;
       });
-
-      // Distance is computed here, on the server, from the business origin.
-      // The browser never sees the origin and never supplies a distance.
-      const route = await provider.computeRoute(origin, { placeId });
 
       res.json({
         address: {

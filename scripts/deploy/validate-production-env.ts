@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { inGreaterMontreal } from '../../src/scheduling/dispatch-origin.js';
 
 export interface ProductionIssue {
   severity: 'FATAL' | 'WARN';
@@ -111,9 +112,11 @@ export function implausibleOrigin(env: Record<string, string | undefined>): stri
   if (!rawLat || !rawLng) return null;
   const lat = Number(rawLat);
   const lng = Number(rawLng);
-  const inMontreal = Number.isFinite(lat) && Number.isFinite(lng) && lat >= 44.5 && lat <= 46.8 && lng >= -75.5 && lng <= -72;
-  if (inMontreal) return null;
-  return `BUSINESS_ORIGIN_LAT/LNG (${rawLat}, ${rawLng}) is not in Greater Montréal (about 45.5, -73.6): check the sign and the order. A wrong origin makes every address fail with "No route to that address", so nobody can book online.`;
+  if (inGreaterMontreal(lat, lng)) return null;
+  if (inGreaterMontreal(lat, -lng)) {
+    return 'Configured dispatch longitude is not in Greater Montréal. The booking service uses its west longitude; correct BUSINESS_ORIGIN_LNG in the protected configuration.';
+  }
+  return 'Dispatch origin is not in Greater Montréal. Check BUSINESS_ORIGIN_LAT and BUSINESS_ORIGIN_LNG before accepting bookings that depend on travel distance.';
 }
 
 function warnIfOptional(

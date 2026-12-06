@@ -1,3 +1,4 @@
+import { dispatchOrigin } from '../src/scheduling/dispatch-origin.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -208,6 +209,19 @@ services:
 });
 
 describe('dispatch origin sanity', () => {
+  it('uses the same Montréal dispatch point for signed and unsigned west longitude', () => {
+    for (const longitude of ['73.61', '-73.61']) {
+      expect(dispatchOrigin({ BUSINESS_ORIGIN_LAT: '45.52', BUSINESS_ORIGIN_LNG: longitude }))
+        .toEqual({ latitude: 45.52, longitude: -73.61 });
+    }
+  });
+
+  it('leaves the default to the caller and never mirrors unrelated locations', () => {
+    expect(dispatchOrigin({ BUSINESS_ORIGIN_LAT: '45.52' })).toBeUndefined();
+    expect(dispatchOrigin({ BUSINESS_ORIGIN_LAT: '47', BUSINESS_ORIGIN_LNG: '73.61' }))
+      .toEqual({ latitude: 47, longitude: 73.61 });
+  });
+
   it('accepts Montréal coordinates and an unset origin', () => {
     expect(implausibleOrigin({ BUSINESS_ORIGIN_LAT: '45.4419', BUSINESS_ORIGIN_LNG: '-73.6764' })).toBeNull();
     expect(implausibleOrigin({})).toBeNull();
