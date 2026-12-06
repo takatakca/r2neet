@@ -1,6 +1,6 @@
 # Work log
 
-- 2026-12-05 | Codex (OpenAI) | codex/production-booking-acceptance-20261205 | active | Vérification de la version publique et du parcours de réservation avant confirmation. | Confronter le navigateur aux résultats de CI et de déploiement.
+- 2026-12-05 | Codex (OpenAI) | codex/production-booking-acceptance-20261205 | PR de correction et recette | Départ de trajet montréalais corrigé lorsque la longitude ouest est fournie sans signe. Ajout de la recette publique de devis jusqu’à la connexion. | Suivre CI, Roll VPS, recette publique et validation d’adresse authentifiée.
 
 - 2026-12-05 | GPT-6 @ ChatGPT | codex/takatak-email-proof-sync-20261205 → [PR #71](https://github.com/takatakca/r2neet/pull/71) | CI green (run 47581086842): 45/45 files, 961/961 tests, 34/34 invariants; typecheck/build/container/safety green; coverage 85.32% statements, 81.57% branches, 88.63% functions, 85.32% lines. Final documentation CI run 47581611420 also green. | P0 verified-email proof + safe pending-event refresh; initial CI exposed incomplete test fakes, corrected on branch. V1 receiver route is present in live SHA 9f5ead944c27470d872ff144fb4e08102922aaa3, verified by run 47577798519; runtime HMAC flag/credentials and acceptance still unknown. | next: final review, merge under normal controls, verify R2NETTE roll; keep sync disabled until runtime signature/tenant/idempotency tests and legacy identity preflight pass
 

@@ -1,5 +1,11 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
+
+La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
+
+La recette publique se lance avec `node scripts/verify-public-booking.cjs` après installation de Chromium pour Playwright. Elle compare le total affiché au devis du serveur et s’arrête à la connexion. La sélection d’adresse après connexion, la réservation et les fournisseurs nécessitent une preuve distincte. Stripe indiquait `configured:false`, la politique par défaut était `PAY_LATER`; le journal signale aussi Twilio, les sauvegardes hors site et les alertes sans configuration.
+
 ## 2026-12-05 — GPT-6 (ChatGPT) — P0 TAKATAK verified-email identity sync
 
 - **Main/deploy checkpoint:** R2NETTE main `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) passed and Deploy [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) completed successfully with the VPS roll step. Public `/healthz` and `/readyz` were not independently re-read in this review.

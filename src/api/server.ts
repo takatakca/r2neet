@@ -3,6 +3,7 @@ import { createApi } from './app.js';
 import { SupabasePhoneAuthProvider } from '../identity/identity.js';
 import { LiveStripeProvider } from '../payments/stripe-provider.js';
 import { GooglePlacesProvider } from '../integrations/places.js';
+import { dispatchOrigin } from '../scheduling/dispatch-origin.js';
 import { resolveDatabase } from '../db/safety.js';
 import { integrationStatus } from '../data/repositories.js';
 import { FacebookRequestService } from './facebook.js';
@@ -43,13 +44,7 @@ const app = createApi({
   // running and bookings stay pay-after-service.
   stripe: stripe.configured && !(process.env.NODE_ENV === 'production' && stripe.isTestMode) ? stripe : undefined,
   places: places.configured ? places : undefined,
-  origin:
-    process.env.BUSINESS_ORIGIN_LAT && process.env.BUSINESS_ORIGIN_LNG
-      ? {
-          latitude: Number(process.env.BUSINESS_ORIGIN_LAT),
-          longitude: Number(process.env.BUSINESS_ORIGIN_LNG),
-        }
-      : undefined,
+  origin: dispatchOrigin(process.env),
 });
 
 // Serve the BUILT frontend. Never raw source, never a loose HTML file.
