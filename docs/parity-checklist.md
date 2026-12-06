@@ -2,6 +2,16 @@
 
 Updated: 2026-12-06 — Taktak
 
+## Live read-only probe (2026-12-06, this session)
+
+- `GET https://r2nette.ca/healthz`: HTTP 200, `status=alive`.
+- `GET https://r2nette.ca/readyz`: HTTP 200, `status=ready`.
+- `GET https://r2nette.ca/api/v1/payment-config`: HTTP 200, `configured=false`, `publishableKey=null`, `defaultPaymentPolicy=PAY_LATER`.
+- `GET https://r2nette.ca/api/v1/facebook/webhook`: HTTP 503, `INTEGRATION_NOT_CONFIGURED`.
+- `GET https://r2nette.ca/api/v1/availability?serviceOptionId=svc_basic_1x3&date=2026-12-07`: HTTP 200, `slots=[]`.
+
+These are direct public HTTP reads, not an authenticated customer/staff booking. The current production served SHA was not exposed by these endpoints and is not newly certified by this probe. Do not call Stripe, Meta, email, staff or booking providers configured based on health/readiness alone.
+
 This is an evidence ledger, not a claim of full parity or production acceptance. “Present in code” does not mean provider-connected or operational. Production claims require current live evidence.
 
 ## Production acceptance gates
