@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { createApi } from '../src/api/app.js';
 import { FakeVerificationProvider } from '../src/identity/identity.js';
 import {
   FakePlacesProvider,
+  PlacesError,
   SessionTokenManager,
   normalizeComponents,
 } from '../src/integrations/places.js';
@@ -163,6 +164,26 @@ d('address HTTP routes', () => {
     const saved = await prisma.customerAddress.findFirstOrThrow();
     expect(saved.placeId).toBe('place_754');
     expect(saved.latitude).toBeCloseTo(45.4419);
+  });
+
+  it('does not save an unroutable address and saves it once on a successful retry', async () => {
+    const cookie = await login();
+    vi.spyOn(places, 'computeRoute').mockRejectedValueOnce(new PlacesError('No driving route', 'ROUTES_NO_ROUTE'));
+    const select = () => request(app).post('/api/v1/address/select')
+      .set('Cookie', cookie).send({ placeId: 'place_754' });
+    expect((await select()).body.error.code).toBe('ROUTES_NO_ROUTE');
+    expect(await prisma.customerAddress.count()).toBe(0);
+    expect((await select()).status).toBe(200);
+    expect(await prisma.customerAddress.count()).toBe(1);
+  });
+
+  it('requires a customer session for a saved-address quote', async () => {
+    const response = await request(app).post('/api/v1/quotes').send({
+      serviceOptionId: 'svc_basic_2x3', frequency: 'ONE_TIME',
+      productSupplyOption: 'CLIENT_SUPPLIED', addressId: 'private-address',
+    });
+    expect(response.status).toBe(401);
+    expect(places.routeCalls).toBe(0);
   });
 
   it('retires the session token after Place Details', async () => {
