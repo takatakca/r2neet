@@ -27,6 +27,7 @@ import {
   localToUtc,
   verifySlotStillOpen,
 } from '../scheduling/availability.js';
+import { summarizeAvailability, torontoDateKeys } from '../scheduling/readiness.js';
 import { BookingService, BookingError } from '../booking/booking.js';
 import {
   PrismaSchedulingRepo,
@@ -2176,6 +2177,51 @@ export function createApi(deps: ApiDeps) {
           endAt: s.endUtc.toISOString(),
           preferredStaffAvailable: s.preferredStaffAvailable,
         })),
+      });
+    }),
+  );
+
+  /**
+   * Which of the next days have at least one open time for this service.
+   * The booking page uses it to skip full days and, when nothing is open,
+   * to say so once instead of making the customer tap fourteen empty days
+   * (issue #73). Booleans only: no counts, no staff.
+   */
+  app.get(
+    '/api/v1/availability/summary',
+    wrap(async (req, res) => {
+      const serviceOptionId = String(req.query.serviceOptionId ?? '');
+      const service = SERVICES.find((s) => s.id === serviceOptionId);
+      if (!service)
+        throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown service.');
+      const daysRaw = req.query.days === undefined ? 14 : Number(req.query.days);
+      if (!Number.isInteger(daysRaw) || daysRaw < 1 || daysRaw > 31) {
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Use days=1..31.');
+      }
+
+      const at = now();
+      // One extra key gives the end of the window: midnight after the last day.
+      const keys = torontoDateKeys(at, daysRaw + 1);
+      const dateKeys = keys.slice(0, daysRaw);
+      const [y0, m0, d0] = keys[0]!.split('-').map(Number);
+      const [y1, m1, d1] = keys[daysRaw]!.split('-').map(Number);
+      const window = {
+        startUtc: localToUtc(y0!, m0!, d0!, 0),
+        endUtc: localToUtc(y1!, m1!, d1!, 0),
+      };
+      const staff = await scheduling.listStaff();
+      const busy = await scheduling.listBusy(window);
+
+      let days;
+      try {
+        days = summarizeAvailability({ service, dateKeys, staff, busy, now: at });
+      } catch (e) {
+        throw new ApiError(400, 'VALIDATION_ERROR', (e as Error).message);
+      }
+      res.json({
+        from: dateKeys[0],
+        days,
+        firstAvailableDate: days.find((d) => d.available)?.date ?? null,
       });
     }),
   );

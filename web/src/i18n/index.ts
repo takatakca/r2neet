@@ -182,6 +182,9 @@ const en: Dict = {
   'slots.today': 'Today',
   'slots.tomorrow': 'Tomorrow',
   'slots.nextAvailable': 'Next available',
+  'slots.full': 'full',
+  'slots.noneWindow': 'No times open online in the next two weeks.',
+  'slots.noneWindowSub': 'Leave your number and we will call you to set a time that works.',
 
   'hold.reserved': 'This time is reserved for you',
   'hold.remaining': '{time} remaining',
@@ -576,6 +579,9 @@ const fr: Dict = {
   'slots.today': "Aujourd'hui",
   'slots.tomorrow': 'Demain',
   'slots.nextAvailable': 'Prochaine disponibilité',
+  'slots.full': 'complet',
+  'slots.noneWindow': 'Aucune plage ouverte en ligne dans les deux prochaines semaines.',
+  'slots.noneWindowSub': 'Laissez-nous votre numéro : on vous rappelle pour fixer une heure qui vous convient.',
 
   'hold.reserved': 'Cette plage est réservée pour vous',
   'hold.remaining': '{time} restantes',

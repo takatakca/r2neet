@@ -635,6 +635,79 @@ d('HTTP API', () => {
     expect(res.status).toBe(400);
   });
 
+  /* ---- 14-day summary (issue #73) ---- */
+
+  it('summarizes the next 14 days as open or full, with no staff data', async () => {
+    const res = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_basic_2x3' });
+    expect(res.status).toBe(200);
+    expect(res.body.days).toHaveLength(14);
+    expect(res.body.from).toBe(res.body.days[0].date);
+    // Two cleaners work every day 08:00–17:00, so tomorrow is open.
+    expect(res.body.days[1]).toEqual({ date: DATE_KEY, available: true });
+    expect(res.body.firstAvailableDate).toBeTruthy();
+    expect(JSON.stringify(res.body)).not.toMatch(/staffId|Alice|Bruno|slots/);
+  });
+
+  it('agrees with the per-day availability route', async () => {
+    const summary = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_basic_2x3', days: 3 });
+    expect(summary.status).toBe(200);
+    for (const day of summary.body.days as { date: string; available: boolean }[]) {
+      const detail = await request(app)
+        .get('/api/v1/availability')
+        .query({ serviceOptionId: 'svc_basic_2x3', date: day.date });
+      expect(day.available).toBe(detail.body.slots.length > 0);
+    }
+  });
+
+  it('reports every day full and no first date when the roster is empty', async () => {
+    await prisma.staffAvailability.deleteMany();
+    await prisma.staff.deleteMany();
+    const res = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_basic_1x3' });
+    expect(res.status).toBe(200);
+    expect(res.body.days.every((d: { available: boolean }) => !d.available)).toBe(true);
+    expect(res.body.firstAvailableDate).toBeNull();
+  });
+
+  it('marks a day full when a two-cleaner team is not free that day', async () => {
+    const bruno = await prisma.staff.findFirstOrThrow({ where: { displayName: 'Bruno' } });
+    await prisma.staffTimeOff.create({
+      data: {
+        staffId: bruno.id,
+        startAt: localToUtc(DY!, DM!, DD!, 0),
+        endAt: localToUtc(DY!, DM!, DD!, 24 * 60),
+      },
+    });
+    const res = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_basic_2x3', days: 3 });
+    expect(res.body.days.find((d: { date: string }) => d.date === DATE_KEY)).toEqual({
+      date: DATE_KEY,
+      available: false,
+    });
+    await prisma.staffTimeOff.deleteMany();
+  });
+
+  it('validates the summary query', async () => {
+    const unknown = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_nope' });
+    expect(unknown.status).toBe(404);
+    const tooMany = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_basic_2x3', days: 400 });
+    expect(tooMany.status).toBe(400);
+    const quoteOnly = await request(app)
+      .get('/api/v1/availability/summary')
+      .query({ serviceOptionId: 'svc_window' });
+    expect(quoteOnly.status).toBe(400);
+  });
+
   /* ---------------- holds & bookings ---------------- */
 
   it('creates a hold and then a real booking with a server number', async () => {

@@ -10,7 +10,8 @@ import { CATEGORIES, SERVICES } from '../data/catalogue.js';
 import type { FacebookGraph } from '../integrations/facebook.js';
 import { workerExpectations, offHostConfigured } from '../workers/expectations.js';
 import { localToUtc, findStaffConflict, DEFAULT_BUFFERS } from '../scheduling/availability.js';
-import { acquireCapacityLocks, loadBusy } from '../db/prisma-repositories.js';
+import { acquireCapacityLocks, loadBusy, loadStaff } from '../db/prisma-repositories.js';
+import { assessCapacity, DIAGNOSIS_ADVICE, torontoDateKeys } from '../scheduling/readiness.js';
 import cookieParser from 'cookie-parser';
 import { clearAuthCookie } from './cookies.js';
 import {
@@ -156,6 +157,27 @@ export function createOpsApi(deps: OpsDeps) {
         _sum: { grandTotalCents: true },
       });
 
+      // Can a customer book online at all? Same rules as the public booking
+      // page, 14 days ahead. Issue #73: an empty roster showed customers no
+      // times and told the owner nothing.
+      const at = now();
+      const keys = torontoDateKeys(at, 15);
+      const [ky, km, kd] = keys[0]!.split('-').map(Number);
+      const [ly, lm, ld] = keys[14]!.split('-').map(Number);
+      const [rosterForCapacity, busyForCapacity] = await Promise.all([
+        loadStaff(prisma),
+        loadBusy(prisma, {
+          startUtc: localToUtc(ky!, km!, kd!, 0),
+          endUtc: localToUtc(ly!, lm!, ld!, 0),
+        }),
+      ]);
+      const capacity = assessCapacity({
+        services: SERVICES,
+        staff: rosterForCapacity,
+        busy: busyForCapacity,
+        now: at,
+      });
+
       const next = await prisma.booking.findMany({
         where: { startAt: { gte: now() }, status: { notIn: ['CANCELLED'] } },
         orderBy: { startAt: 'asc' },
@@ -170,6 +192,14 @@ export function createOpsApi(deps: OpsDeps) {
           cleanersActive: activeStaff,
           revenueCents: revenue._sum.grandTotalCents ?? 0,
           unassigned,
+        },
+        onlineBooking: {
+          diagnosis: capacity.diagnosis,
+          advice: DIAGNOSIS_ADVICE[capacity.diagnosis],
+          bookableServices: capacity.bookableServices,
+          totalServices: capacity.services.length,
+          activeStaff: capacity.activeStaff,
+          staffWithHours: capacity.staffWithHours,
         },
         needsAttention: {
           callbacksWaiting: waitingCallbacks,

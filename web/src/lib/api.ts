@@ -294,6 +294,16 @@ export const api = {
       `/api/v1/availability?serviceOptionId=${encodeURIComponent(serviceOptionId)}&date=${date}`,
     ),
 
+  /** Open/full for each of the next days (booleans only). Issue #73. */
+  availabilitySummary: (serviceOptionId: string, days = 14) =>
+    call<{
+      from: string;
+      days: { date: string; available: boolean }[];
+      firstAvailableDate: string | null;
+    }>(
+      `/api/v1/availability/summary?serviceOptionId=${encodeURIComponent(serviceOptionId)}&days=${days}`,
+    ),
+
   createHold: (quoteId: string, startAt: string, idempotencyKey: string) =>
     call<{ hold: Hold }>('/api/v1/booking-holds', {
       method: 'POST',

@@ -341,8 +341,16 @@ async function dashboard(){
     const d = await api('/api/v1/admin/dashboard');
     const n = d.needsAttention;
     const attention = n.callbacksWaiting + (n.dunningCases||0) + n.unassignedJobs + n.reviewsPendingModeration;
+    const ob = d.onlineBooking;
+    // Issue #73: when nobody can be booked, the owner sees it first.
+    const capacityBanner = ob && ob.diagnosis !== 'OK'
+      ? `<div class="banner bad" role="alert"><b>Customers cannot book online right now.</b> ${esc(ob.advice)}
+          <div style="margin-top:6px">${ob.activeStaff} active cleaner(s), ${ob.staffWithHours} with weekly hours, ${ob.bookableServices}/${ob.totalServices} services open in the next 14 days.
+          <a href="#roster">Open Staff &amp; Cleaners</a></div></div>`
+      : '';
     el.innerHTML = `
       <div class="hdr"><div><h1>Today</h1><div class="sub">${d.date} · America/Toronto</div></div></div>
+      ${capacityBanner}
       <div class="cards">
         <div class="card"><div class="k">Bookings today</div><div class="v">${d.today.bookings}</div></div>
         <div class="card"><div class="k">Cleaners active</div><div class="v">${d.today.cleanersActive}</div></div>

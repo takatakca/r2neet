@@ -151,6 +151,12 @@ printf '%s\n' "$caddyfile_hash" > state/caddyfile.sha256
 chmod 600 state/caddyfile.sha256
 echo "Deploy verified for commit ${SHA}."
 
+# Read-only: can a customer book anything right now? Counts only (this log
+# is public) and never fails or rolls back the release. Issue #73.
+if ! timeout 120 "${compose[@]}" exec -T web npm run --silent scheduling:check; then
+  echo "Scheduling capacity check did not complete (warning only; the release stands)."
+fi
+
 # Reuse the same scoped cleanup after successful promotion. It retains the
 # new running SHA plus the rollback image and does not affect other apps.
 bash scripts/deploy/pre-pull-cleanup.sh "$image_owner" "$image_name" "$image"

@@ -4,6 +4,7 @@
 #   TASK=status        containers, health, and the running revision
 #   TASK=restart-proxy make the proxy request certificates now (after DNS)
 #   TASK=proxy-log     the proxy's certificate and routing messages for this site
+#   TASK=scheduling    can customers book? cleaner/service counts and a diagnosis
 #   TASK=create-owner  create the OWNER staff login. The password comes from
 #                      the OWNER_INITIAL_PASSWORD secret over stdin and is
 #                      never printed; change it at first sign-in.
@@ -55,6 +56,11 @@ case "$TASK" in
       && ${as_app} bash scripts/deploy/healthcheck.sh \
       && echo \"Running image: \$(cat state/current-image-ref 2>/dev/null || echo none)\" \
       && echo \"Proxy: \$(cat state/proxy-mode 2>/dev/null || echo unknown)\""
+    ;;
+  scheduling)
+    # Read-only: can a customer book anything, and if not, why? Counts and a
+    # diagnosis only — no cleaner name, id, email or working hour (issue #73).
+    ssh_remote "cd /opt/r2nette && ${as_app} bash scripts/deploy/compose.sh exec -T web npm run --silent scheduling:check"
     ;;
   create-owner)
     OWNER_EMAIL="${OWNER_EMAIL:-}"

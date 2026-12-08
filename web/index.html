@@ -336,6 +336,7 @@ background-size:220% 100%;animation:shimmer 1.3s linear infinite;border-radius:1
 .empty-state{text-align:center;padding:34px 20px;background:var(--mist);border-radius:18px}
 .empty-ic{font-size:34px;margin-bottom:12px;opacity:.8}
 .empty-t{font-weight:600;margin-bottom:16px;color:var(--ink)}
+.empty-s{margin:-8px auto 16px;max-width:34ch;color:var(--muted);font-size:14px;line-height:1.45}
 .note.sm{font-size:13px;margin-top:14px}
 .sugg{border:1.5px solid var(--line);border-radius:var(--rs);overflow:hidden;margin-top:8px;background:#fff}
 .sugg button{display:block;width:100%;text-align:left;padding:16px;border:0;border-bottom:1px solid var(--line);background:#fff}
@@ -379,6 +380,9 @@ transition:border-color var(--t-fast),background var(--t-fast),transform var(--t
 .day{transition:border-color var(--t-fast),background var(--t-fast),transform var(--t-fast) var(--spring)}
 .day:active{transform:scale(.96)}
 .day[aria-pressed="true"] .d{color:var(--deep)}
+/* A day with no open time (issue #73): still tappable, visibly full. */
+.day.full{opacity:.5;background:var(--mist)}
+.day.full .d{text-decoration:line-through;text-decoration-thickness:1.5px}
 .holdbar{display:flex;align-items:center;gap:11px;background:rgba(0,194,160,.1);border:1px solid rgba(0,194,160,.3);
 border-radius:var(--rs);padding:15px;margin-bottom:18px;font-size:14.5px}
 .holdbar.warn{background:rgba(255,158,27,.12);border-color:rgba(255,158,27,.4)}

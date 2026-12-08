@@ -172,6 +172,30 @@ d('staff authentication', () => {
     }
   });
 
+  /* ---------------- online booking capacity (issue #73) ---------------- */
+
+  it('the dashboard says customers can book when cleaners have hours', async () => {
+    const cookie = await login(OWNER);
+    const res = await request(app).get('/api/v1/admin/dashboard').set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.onlineBooking.diagnosis).toBe('OK');
+    expect(res.body.onlineBooking.activeStaff).toBe(2);
+    expect(res.body.onlineBooking.bookableServices).toBeGreaterThan(0);
+  });
+
+  it('the dashboard tells the owner why nobody can book when no cleaner is active', async () => {
+    await prisma.staff.updateMany({ data: { active: false } });
+    const cookie = await login(OWNER);
+    const res = await request(app).get('/api/v1/admin/dashboard').set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.onlineBooking).toMatchObject({
+      diagnosis: 'NO_ACTIVE_STAFF',
+      activeStaff: 0,
+      bookableServices: 0,
+    });
+    expect(res.body.onlineBooking.advice).toContain('/admin');
+  });
+
   /* ---------------- login ---------------- */
 
   it('signs in and returns the role and permissions', async () => {

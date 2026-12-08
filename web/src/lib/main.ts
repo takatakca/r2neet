@@ -51,6 +51,8 @@ type BootState = 'BOOTING' | 'READY' | 'API_UNAVAILABLE' | 'FRONTEND_ERROR';
 
 let locale: Locale = detectLocale();
 const t = (k: string, v: Record<string, string | number> = {}) => translate(locale, k, v);
+/** BCP 47 tag for Intl date/number formatting in the current language. */
+const intlLocale = () => (locale === 'fr' ? 'fr-CA' : 'en-CA');
 
 const S = { ...emptyDraft, ...(loadDraft() ?? {}) } as typeof emptyDraft & { familyId?: string };
 // Earlier prototypes treated Airbnb as a property type. Preserve that draft
@@ -781,6 +783,45 @@ function renderLedger(): void {
 /* availability & hold                                                 */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Which of the next 14 days have an open time for the chosen service, from
+ * /api/v1/availability/summary. Null until loaded or when the request
+ * fails: the page then falls back to asking day by day, as before.
+ * Issue #73: a customer should not have to tap fourteen empty days.
+ */
+let dayOpen: { serviceOptionId: string; days: Map<string, boolean> } | null = null;
+
+async function refreshDayOpen(): Promise<void> {
+  const serviceOptionId = S.serviceOptionId;
+  if (!serviceOptionId) return;
+  try {
+    const res = await api.availabilitySummary(serviceOptionId);
+    if (S.serviceOptionId !== serviceOptionId) return; // service changed meanwhile
+    dayOpen = { serviceOptionId, days: new Map(res.days.map((d) => [d.date, d.available])) };
+    // Land on a day that has times: the first open one, unless the
+    // customer's current day is itself open.
+    if (res.firstAvailableDate && dayOpen.days.get(selectedDay ?? '') !== true) {
+      selectedDay = res.firstAvailableDate;
+    }
+  } catch {
+    dayOpen = null;
+  }
+}
+
+function openDays(): Map<string, boolean> | null {
+  return dayOpen && dayOpen.serviceOptionId === S.serviceOptionId ? dayOpen.days : null;
+}
+
+/** Enter the time step: strip first, then the summary, then the times. */
+async function enterSlots(): Promise<void> {
+  renderDays();
+  showSlotSkeleton();
+  await refreshDayOpen();
+  if (S.step !== 'slots') return;
+  renderDays();
+  void loadSlots();
+}
+
 function renderDays(): void {
   const box = $('days');
   if (!box) return;
@@ -790,27 +831,47 @@ function renderDays(): void {
     days.push({ key: torontoDateKey(dt), date: dt });
   }
   if (!selectedDay) selectedDay = days[1]!.key;
+  const open = openDays();
   const fmt = (d: Date, o: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-CA', {
+    new Intl.DateTimeFormat(intlLocale(), {
       timeZone: 'America/Toronto',
       ...o,
     }).format(d);
   box.innerHTML = days
     .map((d, i) => {
       const w = i === 0 ? t('slots.today') : i === 1 ? t('slots.tomorrow') : fmt(d.date, { weekday: 'short' });
-      return `<button type="button" class="day" data-action="pick-day" data-day="${d.key}"
-        aria-pressed="${selectedDay === d.key}"><span class="w">${esc(w)}</span>
+      const full = open?.get(d.key) === false;
+      const label = `${fmt(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}${full ? ` — ${t('slots.full')}` : ''}`;
+      return `<button type="button" class="day${full ? ' full' : ''}" data-action="pick-day" data-day="${d.key}"
+        aria-label="${esc(label)}" aria-pressed="${selectedDay === d.key}"><span class="w">${esc(w)}</span>
         <span class="d">${esc(fmt(d.date, { day: 'numeric' }))}</span></button>`;
     })
     .join('');
 }
 
-async function loadSlots(): Promise<void> {
+function showSlotSkeleton(): void {
   const area = $('slotArea');
-  if (!area || !S.serviceOptionId || !selectedDay) return;
+  if (!area) return;
   // Skeleton keeps the layout stable so nothing jumps when times arrive.
   area.innerHTML = `<div class="sk sk-line" style="width:52%"></div>
     <div class="sk-slots" style="margin-top:14px">${'<div class="sk sk-slot"></div>'.repeat(8)}</div>`;
+}
+
+async function loadSlots(): Promise<void> {
+  const area = $('slotArea');
+  if (!area || !S.serviceOptionId || !selectedDay) return;
+  const open = openDays();
+  if (open && open.size > 0 && ![...open.values()].some(Boolean)) {
+    // Nothing open in the whole window: say it once, and keep the customer
+    // with a callback instead of fourteen empty days.
+    area.innerHTML = `<div class="empty-state">
+      <div class="empty-ic">📅</div>
+      <div class="empty-t">${esc(t('slots.noneWindow'))}</div>
+      <p class="empty-s">${esc(t('slots.noneWindowSub'))}</p>
+      <button class="btn btn-primary" data-action="open-help">${esc(t('concierge.callMe'))}</button></div>`;
+    return;
+  }
+  showSlotSkeleton();
   try {
     const res = await api.availability(S.serviceOptionId, selectedDay);
     if (!res.slots.length) {
@@ -1552,10 +1613,7 @@ function render(): void {
     renderAddOns();
   }
   if (S.step === 'address') renderAddress();
-  if (S.step === 'slots') {
-    renderDays();
-    void loadSlots();
-  }
+  if (S.step === 'slots') void enterSlots();
   if (S.step === 'details') renderDetails();
   if (S.step === 'checkout') void renderCheckout();
 }
@@ -1650,6 +1708,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     S.slotStartAt = null;
     hold = null;
     selectedDay = null;
+    dayOpen = null;
   }
 
   const service = svc();
