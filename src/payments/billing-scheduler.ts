@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { PaymentService, chargeEligibleAt, amountDueNowCents } from './payment-service.js';
 import { DunningService } from './dunning-service.js';
 
@@ -138,19 +138,25 @@ export class BillingScheduler {
    */
   async claimNext(workerId: string, leaseMs = 120_000) {
     const at = this.now();
+    // Columns are `timestamp(3)` holding UTC wall-clock time; Prisma binds a
+    // Date in raw SQL as `timestamptz`. Converting with AT TIME ZONE 'UTC'
+    // keeps the comparison right whatever the database's TimeZone setting
+    // (a Montréal-time database otherwise charged five hours late).
+    const nowUtc = Prisma.sql`(${at}::timestamptz AT TIME ZONE 'UTC')`;
+    const leaseUtc = Prisma.sql`(${new Date(at.getTime() + leaseMs)}::timestamptz AT TIME ZONE 'UTC')`;
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE "BillingAttempt"
       SET "claimedBy" = ${workerId},
-          "claimedUntil" = ${new Date(at.getTime() + leaseMs)},
+          "claimedUntil" = ${leaseUtc},
           "status" = 'RUNNING',
-          "startedAt" = ${at},
+          "startedAt" = ${nowUtc},
           "updatedAt" = now()
       WHERE "id" = (
         SELECT "id" FROM "BillingAttempt"
         WHERE "status" IN ('SCHEDULED', 'SOFT_FAILED')
-          AND ("scheduledFor" <= ${at})
-          AND ("nextRetryAt" IS NULL OR "nextRetryAt" <= ${at})
-          AND ("claimedUntil" IS NULL OR "claimedUntil" < ${at})
+          AND ("scheduledFor" <= ${nowUtc})
+          AND ("nextRetryAt" IS NULL OR "nextRetryAt" <= ${nowUtc})
+          AND ("claimedUntil" IS NULL OR "claimedUntil" < ${nowUtc})
         ORDER BY "scheduledFor" ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED

@@ -253,16 +253,20 @@ export class CallbackService {
    */
   async claimNext(workerId: string, leaseMs = 120_000) {
     const now = this.now();
+    // UTC wall-clock columns vs a `timestamptz` parameter: pin the conversion
+    // so a database set to Montréal time does not dial five hours late.
+    const nowUtc = Prisma.sql`(${now}::timestamptz AT TIME ZONE 'UTC')`;
+    const leaseUtc = Prisma.sql`(${new Date(now.getTime() + leaseMs)}::timestamptz AT TIME ZONE 'UTC')`;
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE "CallbackRequest"
       SET "claimedBy" = ${workerId},
-          "claimedUntil" = ${new Date(now.getTime() + leaseMs)},
+          "claimedUntil" = ${leaseUtc},
           "updatedAt" = now()
       WHERE "id" = (
         SELECT "id" FROM "CallbackRequest"
         WHERE "status" = 'QUEUED'
-          AND ("requestedFor" IS NULL OR "requestedFor" <= ${now})
-          AND ("claimedUntil" IS NULL OR "claimedUntil" < ${now})
+          AND ("requestedFor" IS NULL OR "requestedFor" <= ${nowUtc})
+          AND ("claimedUntil" IS NULL OR "claimedUntil" < ${nowUtc})
         ORDER BY "requestedAt" ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED
