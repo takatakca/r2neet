@@ -1,5 +1,14 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-12 01:55 UTC — Claude (Anthropic) : re-vérification « ON2GO Go-Live » et correctif Pi Pita (aucun changement de code R2NETTE)
+
+- Re-vérification lecture seule en 6 volets (déploiement, DNS, liens des marques, logos, Gmail/Drive, dépôts), chaque constat revérifié par un second agent : 75/76 confirmés, 1 corrigé (bolon.ca passé sur vps2 le 11 déc.). Page de suivi mise à jour (version 6).
+- Preuve clé : `foodhub.on2go.ca/api/release` = `7aaee93` à 01:29 UTC alors que `main` foodhubca = `52999cb` (18 commits, 7 PR non servies). foodhub.on2go.ca et on2go.ca sont sur le même serveur Coolify (31.220.96.134) et on2go.ca se déploie seul : le blocage est propre à la ressource foodhubca.
+- R2NETTE : r2nette.ca garde son DMARC (`v=DMARC1; p=none;`) ; le workflow DNS (MochaHost) ne gère toujours pas les TXT ; 9 autres domaines restent sans DMARC.
+- Code : takatakca/pppmtl#84 applique la décision de Matt du 2026-12-09 « Pi Pita NDG 11 h–23 h » (tests de marque 25/25, CI verte).
+- Gestes « Matt seulement » désormais pris en charge par TAKATAK (ordre du 11 déc.) : redéploiement Coolify, recharge Twilio (compte suspendu le 11 déc.), fichier de mots de passe, code 2FA Clover, choix des logos, DMARC, numéro de taxe Uber, réapplication DoorDash, envoi du brouillon MochaHost.
+- Aucun courriel envoyé, aucun DNS modifié, aucun paiement, aucune fusion faite par Claude.
+
 ## 2026-12-05 22:30 UTC — Claude (Anthropic) : vérification de la liste « ON2GO Go-Live » (aucun changement de code R2NETTE)
 
 - Portée : les 58 étapes de la liste go-live du 9 oct. revérifiées contre la production, GitHub (foodhubca, pppmtl, on2goca, r2neet), le Gmail takatak.ca et le Drive « 00 — Opérations TAKATAK ». Page de suivi du propriétaire mise à jour (statut, preuve et prochaine action par étape).

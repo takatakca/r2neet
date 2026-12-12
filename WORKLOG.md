@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-12 | Claude (Anthropic) | claude/beautiful-curie-gnmnsk → no PR (log only) ; pppmtl claude/pipita-ndg-hours-20261212 → takatakca/pppmtl#84 | done (pppmtl#84 CI green) | ON2GO go-live checklist re-checked 12 Dec 01:10–01:45 UTC (6 read-only areas, 75/76 findings confirmed) and page updated; Pi Pita NDG 11 h–23 h fix per Matt 2026-12-09 | TAKATAK: Coolify redeploy foodhubca (prod 7aaee93 vs main 52999cb), Twilio suspended, DMARC 9 domains, logos, Uber tax, DoorDash re-apply; Taktak merges pppmtl#84
+
 - 2026-12-05 | Claude (Anthropic) | claude/beautiful-curie-gnmnsk → no PR | done | ON2GO go-live checklist re-verified across foodhubca, pppmtl, on2goca and r2neet (no r2neet code change); owner checklist page updated; Clover add-items sheet and MochaHost reply draft left in the owner's Drive/Gmail | owner: redeploy Food Hub in Coolify (prod 86b3a28, main 0101cf2), add the 9 DMARC records in cPanel, pick the official logos
 
 - 2026-11-08 | Cursor | cursor/security-hardening-54af → PR #50 | done | Stop public secret-name disclosure, clear Secure cookies, generic errors, HTTPS host pinning, CSP-safe admin actions, and keep restore-drill passwords off argv | merged 1e70eb5 on 2026-11-10 by Claude (Anthropic) on owner's order after a main merge + TS2352 test-cast fix (786/786 local); Deploy 42854808932; live checks in docs/AGENT_HANDOFF.md
