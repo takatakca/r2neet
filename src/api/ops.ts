@@ -9,6 +9,7 @@ import { RosterService, RosterError } from '../staff/roster-service.js';
 import { CATEGORIES, SERVICES } from '../data/catalogue.js';
 import type { FacebookGraph } from '../integrations/facebook.js';
 import { workerExpectations, offHostConfigured } from '../workers/expectations.js';
+import { runSyncPreflight } from '../integrations/takatak-sync-preflight.js';
 import { localToUtc, findStaffConflict, DEFAULT_BUFFERS } from '../scheduling/availability.js';
 import {
   assessDispatchOrigin,
@@ -806,6 +807,9 @@ export function createOpsApi(deps: OpsDeps) {
         }),
         horizonDays,
       );
+      // Read-only evidence for the TAKATAK sync go/no-go. It never enables
+      // anything; the sender flag stays a protected production setting.
+      const syncPreflight = await runSyncPreflight(prisma, process.env);
       const flag = (ok: boolean, blocked = false) =>
         blocked ? 'BLOCKED' : ok ? 'READY' : 'ACTION_REQUIRED';
 
@@ -849,6 +853,17 @@ export function createOpsApi(deps: OpsDeps) {
             label: 'Online booking: open times',
             status: readiness.ready ? 'READY' : 'ACTION_REQUIRED',
             detail: readiness.detail,
+          },
+          {
+            key: 'takatak-sync-preflight',
+            label: 'TAKATAK data sync: safe to enable',
+            status: syncPreflight.ready ? 'READY' : 'ACTION_REQUIRED',
+            detail: syncPreflight.ready
+              ? `All blocking checks pass (sender ${syncPreflight.senderEnabled ? 'is on' : 'is still off'}).`
+              : syncPreflight.checks
+                  .filter((c) => c.blocking && !c.ok)
+                  .map((c) => c.detail)
+                  .join(' '),
           },
           { key: 'customers', label: 'Customers', status: flag(customers > 0), detail: `${customers} in database` },
           { key: 'bookings', label: 'Future bookings', status: flag(true), detail: `${futureBookings} upcoming` },
