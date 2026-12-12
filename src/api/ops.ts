@@ -10,7 +10,12 @@ import { CATEGORIES, SERVICES } from '../data/catalogue.js';
 import type { FacebookGraph } from '../integrations/facebook.js';
 import { workerExpectations, offHostConfigured } from '../workers/expectations.js';
 import { localToUtc, findStaffConflict, DEFAULT_BUFFERS } from '../scheduling/availability.js';
-import { acquireCapacityLocks, loadBusy } from '../db/prisma-repositories.js';
+import {
+  assessDispatchOrigin,
+  probeBookingReadiness,
+  summarizeReadiness,
+} from '../scheduling/booking-readiness.js';
+import { acquireCapacityLocks, loadBusy, loadStaff } from '../db/prisma-repositories.js';
 import type { VerificationProvider } from '../identity/identity.js';
 import cookieParser from 'cookie-parser';
 import { clearAuthCookie } from './cookies.js';
@@ -777,6 +782,30 @@ export function createOpsApi(deps: OpsDeps) {
           prisma.businessPhone.count({ where: { enabled: true } }),
         ]);
       const integrations = integrationStatus(process.env);
+
+      // The two reasons online booking is empty, from real data: the start
+      // point of every travel-distance quote, and whether the slot engine the
+      // booking page uses offers any day at all.
+      const origin = assessDispatchOrigin(process.env);
+      const horizonDays = 30;
+      const nowUtc = now();
+      const [probeStaff, probeBusy] = await Promise.all([
+        loadStaff(prisma),
+        loadBusy(prisma, {
+          startUtc: nowUtc,
+          endUtc: new Date(nowUtc.getTime() + (horizonDays + 1) * 86_400_000),
+        }),
+      ]);
+      const readiness = summarizeReadiness(
+        probeBookingReadiness({
+          services: SERVICES,
+          staff: probeStaff,
+          busy: probeBusy,
+          now: nowUtc,
+          days: horizonDays,
+        }),
+        horizonDays,
+      );
       const flag = (ok: boolean, blocked = false) =>
         blocked ? 'BLOCKED' : ok ? 'READY' : 'ACTION_REQUIRED';
 
@@ -808,6 +837,18 @@ export function createOpsApi(deps: OpsDeps) {
               staff >= 2
                 ? `${staff} active`
                 : `${staff} active. Two-cleaner services cannot be booked with fewer than two.`,
+          },
+          {
+            key: 'booking-origin',
+            label: 'Dispatch origin (travel distance)',
+            status: origin.status === 'OK' ? 'READY' : 'ACTION_REQUIRED',
+            detail: origin.detail,
+          },
+          {
+            key: 'booking-slots',
+            label: 'Online booking: open times',
+            status: readiness.ready ? 'READY' : 'ACTION_REQUIRED',
+            detail: readiness.detail,
           },
           { key: 'customers', label: 'Customers', status: flag(customers > 0), detail: `${customers} in database` },
           { key: 'bookings', label: 'Future bookings', status: flag(true), detail: `${futureBookings} upcoming` },
