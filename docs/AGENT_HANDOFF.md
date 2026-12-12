@@ -1,5 +1,19 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-12 — Claude (Anthropic): PR #75, booking readiness, sync go/no-go
+
+**PR and CI.** [PR #75](https://github.com/takatakca/r2neet/pull/75) (`claude/hopeful-clarke-xvwac3`) is open against `main` `6754a73`. CI [48911226350](https://github.com/takatakca/r2neet/actions/runs/48911226350) on merge commit `db9c7c3` passed all five jobs (typecheck and build, tests, safety invariants, container, CI). Local full suite on the merged tree with PostgreSQL 16: 45 files, 972 tests, 0 skipped. The earlier « 370 skipped » was only a missing `TEST_DATABASE_URL`/`PRISMA_DATABASE_URL`; CI always sets them.
+
+**Booking routing error (`ROUTES_NO_ROUTE`).** Root cause is in the start point, not the customer address: a positive `BUSINESS_ORIGIN_LNG` puts the origin in the wrong hemisphere and the Routes API finds no route to any address. #72 normalised the sign; this PR also untangles swapped latitude/longitude fields. Not verified live: production was not probed from this session.
+
+**Empty availability.** The slot engine is correct; it returns nothing when no active cleaner has weekly hours (or fewer than the crew size). New admin cutover rows « Dispatch origin (travel distance) » and « Online booking: open times » run the same engine over the next 30 days and name the blocker (no cleaners, no weekly hours, crew too small, window full, origin missing or outside Greater Montréal). Code: `src/scheduling/booking-readiness.ts`, tests in `tests/booking-readiness.test.ts` and `tests/staff-auth.test.ts`. The fix itself is data: cleaners and their hours in `/admin#roster`.
+
+**TAKATAK data sync, prepared not enabled.** `npm run sync:takatak-preflight` (and the cutover row « TAKATAK data sync: safe to enable ») checks receiver URL, client id, secret strength, backfill coverage, legacy email-proof rows and dead events. Read-only, prints no secret, exit 0 only when every blocking check passes. `TAKATAK_R2NETTE_SYNC_ENABLED` is still `false`. Tests: `tests/takatak-sync-preflight.test.ts`.
+
+**TAKATAK-owned, not blocked on this session** (owner order of 2026-12-12): (1) the live Google sign-in test, (2) switching the data sync on after the preflight passes and the receiver checks of `docs/TAKATAK_INTEGRATION.md` are done, (3) the merge decision for #75. Nothing else waits on them.
+
+**Next.** After merge and Deploy, open `/admin#cutover` in production and read the two booking rows; add cleaners with weekly hours if « open times » is not READY; set `BUSINESS_ORIGIN_LAT=45.5`-ish and `BUSINESS_ORIGIN_LNG=-73.6`-ish if the origin row is not READY.
+
 ## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 
 La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
