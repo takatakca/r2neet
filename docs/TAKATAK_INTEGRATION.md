@@ -1,6 +1,6 @@
 # R2NETTE -> TAKATAK integration
 
-Status (2026-10-17): the signed outbox implementation and database migration are present in R2NETTE `main`, but production delivery remains deliberately disabled. The TAKATAK receiver route from `takatakca/takatak-v1#175` is present in `takatak-v1` `main` (`574766b7`, 2026-10-16) at `src/app/api/integrations/r2nette/events/route.ts`; its production deployment, `R2NETTE_SYNC_*` secrets and signature checks are still unverified, so the sender stays off.
+Status (2026-12-05): R2NETTE `main` is `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI run [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) and Deploy run [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) succeeded, including the VPS roll step. The last documented live customer-auth acceptance is 2026-11-13: email-code/password registration and sign-in, TAKATAK consent and `/account` passed; live Google sign-in is still unverified and phone sign-in is intentionally disabled. TAKATAK receiver PR [#175](https://github.com/takatakca/takatak-v1/pull/175) merged 2026-10-16 at `1bbda2d`. The receiver route and HMAC verifier are present in the live V1 release `9f5ead944c27470d872ff144fb4e08102922aaa3`, independently verified by [live-readiness/browser run #47577798519](https://github.com/takatakca/takatak-v1/actions/runs/47577798519) before and after 32 public views. Current V1 main is newer (`07da0f1`) but its GitHub production workflow skipped; that does not invalidate the verified live Coolify release. The runtime `R2NETTE_SYNC_ENABLED`, client ID, webhook secret and positive/negative HMAC acceptance are not verified. The deployed route returns 503 when disabled/unconfigured and 401 for invalid signatures. Keep R2NETTE delivery disabled until runtime configuration and signed-event acceptance pass. R2NETTE identity-proof fix is [PR #71](https://github.com/takatakca/r2neet/pull/71), CI run [47581086842](https://github.com/takatakca/r2neet/actions/runs/47581086842) green (961 tests, 34 invariants); it is not yet merged. Keep R2NETTE delivery disabled until receiver and legacy-event checks pass.
 
 ## Customer identity (phone OTP) — same project for every TAKATAK company
 
@@ -25,7 +25,7 @@ R2NETTE queues the following signed events:
 - `ADDRESS_UPDATED`
 - `PAYMENT_SUMMARY_UPDATED`
 
-Profile events carry the approved identity/profile fields, verified-phone proof, consent records and saved service addresses. Payment events carry booking number, mapped payment status, integer minor units (CAD cents), refunded minor units and an optional Stripe customer reference.
+Profile events carry the approved identity/profile fields, verified-email proof only when `Customer.emailVerifiedAt` exists, verified-phone proof only when the primary phone has `verifiedAt`, consent records and saved service addresses. Payment events carry booking number, mapped payment status, integer minor units (CAD cents), refunded minor units and an optional Stripe customer reference.
 
 ## Delivery design
 
@@ -71,15 +71,56 @@ TAKATAK_R2NETTE_SYNC_WEBHOOK_SECRET=
 
 Production activation sequence:
 
-1. Merge and release the TAKATAK receiver PR under TAKATAK's normal release controls.
-2. Configure TAKATAK receiver variables `R2NETTE_SYNC_ENABLED=true`, `R2NETTE_SYNC_CLIENT_ID` and `R2NETTE_SYNC_WEBHOOK_SECRET`.
-3. Verify the receiver URL is reachable over HTTPS and still rejects missing/invalid signatures.
+1. Confirm the live V1 release header is `9f5ead944c27470d872ff144fb4e08102922aaa3` or a later SHA containing the merged PR #175 route. The exact `9f5ead` release was verified in production by run #47577798519; a newer main SHA is not required merely to expose this receiver.
+2. Verify runtime behavior: missing/disabled configuration must return 503; missing, invalid, wrong-client, stale-timestamp and mismatched event-ID signatures must return 401; a controlled valid signed event must return 200. Then verify tenant isolation and duplicate-event idempotency with a non-sensitive test identity.
+3. Configure TAKATAK receiver variables `R2NETTE_SYNC_ENABLED=true`, `R2NETTE_SYNC_CLIENT_ID` and `R2NETTE_SYNC_WEBHOOK_SECRET`.
 4. Put the matching client id and secret in the R2NETTE GitHub production environment. Never paste secret values in issues, docs or chat.
 5. Set the R2NETTE URL to the deployed receiver, currently designed as `https://takatak.ca/api/integrations/r2nette/events`.
-6. Keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until both ends are configured.
-7. After the outbox migration is deployed, run `npm run sync:takatak-backfill` once in the R2NETTE application environment. It only queues deterministic current snapshots; it does not call TAKATAK and is safe to rerun.
-8. Enable the bridge, rerun the R2NETTE server setup/deploy workflow through the normal approved production gate, and verify the `takatak-sync` worker succeeds.
+6. Keep `TAKATAK_R2NETTE_SYNC_ENABLED=false` until both ends are configured and the receiver checks pass.
+7. After the outbox migration is deployed, run `npm run sync:takatak-backfill` once while delivery is still disabled. The backfill queues current snapshots and refreshes only unattempted, unclaimed `PENDING` profile events in place while preserving their event IDs; `RETRY` and `DELIVERED` payloads are never rewritten. Then run the read-only legacy identity preflight below; it must return zero rows before activation.
+8. Enable the bridge through the protected production environment, run the R2NETTE server-setup/deploy workflow through the normal release gate, and verify the `takatak-sync` worker succeeds.
 9. Verify a test registration/profile update reaches TAKATAK, then a test payment summary. Do not use destructive production payment tests.
+
+### Read-only legacy identity preflight
+
+The V1 receiver resolves an existing `SourceProfile` before attempting a new verified-email match. Therefore a previously attempted event without proof for the customer's current email cannot be assumed to merge correctly just because a later event carries that proof. Run this query on the R2NETTE production database after the backfill and before enabling delivery:
+
+```sql
+SELECT
+  e.status,
+  COUNT(*) AS affected_events,
+  COUNT(DISTINCT e."externalUserId") AS affected_customers
+FROM "TakatakSyncEvent" AS e
+JOIN "Customer" AS c ON c.id = e."externalUserId"
+WHERE e."eventType" IN (
+  'CUSTOMER_REGISTERED',
+  'PROFILE_UPDATED',
+  'ADDRESS_UPDATED',
+  'ACCOUNT_STATUS_UPDATED'
+)
+  AND c.email IS NOT NULL
+  AND c."emailVerifiedAt" IS NOT NULL
+  AND (
+    e.status IN ('RETRY', 'DELIVERED', 'DEAD')
+    OR (
+      e.status = 'PENDING'
+      AND (
+        e.attempts > 0
+        OR e."claimedBy" IS NOT NULL
+        OR e."claimedUntil" IS NOT NULL
+      )
+    )
+  )
+  AND NOT (
+    COALESCE(e.payload->'verifiedFields', '[]'::jsonb) ? 'email'
+    AND LOWER(BTRIM(COALESCE(e.payload->'collectedFields'->>'email', ''))) =
+        LOWER(BTRIM(c.email))
+  )
+GROUP BY e.status
+ORDER BY e.status;
+```
+
+If this query returns any row, **do not enable sync**. Reconcile the affected source-profile/master-identity links through the V1 release process first. A zero-row result means no attempted profile event for a currently verified email was found without matching email proof.
 
 ## Failure handling
 
@@ -205,7 +246,7 @@ Every hub call leaves from this server's IP, so the hub's per-IP limits are shar
 
 Nothing new is needed for sign-up: the callback that creates the customer already queues `CUSTOMER_REGISTERED` and `PROFILE_UPDATED`, and addresses and payment summaries queue `ADDRESS_UPDATED` / `PAYMENT_SUMMARY_UPDATED`, in the signed outbox described at the top of this file (profile fields, consent records, saved service addresses, payment status in cents). Proof, local, 2026-11-13: the browser runs created `CUSTOMER_REGISTERED` rows in `TakatakSyncEvent` for every sign-up, with `PENDING` status and no password in the payload. **Bookings are not part of this bridge** (owner scope: profile, addresses, payments); adding a bookings event needs a TAKATAK release too.
 
-Delivery is **off** until the owner turns it on, so those rows wait as `PENDING`. Owner steps, in order (the list under "Production activation sequence" above has the detail): TAKATAK receiver PR #175 merged and released; matching client id and webhook secret on both sides (`TAKATAK_R2NETTE_SYNC_CLIENT_ID`, `TAKATAK_R2NETTE_SYNC_WEBHOOK_SECRET`, `TAKATAK_R2NETTE_SYNC_URL`); `npm run sync:takatak-backfill` once (queues today's customers); then `TAKATAK_R2NETTE_SYNC_ENABLED=true` and a server-setup deploy. Never paste the secret in chat or in the repository.
+Delivery remains **disabled** even though the receiver route is present in the verified V1 production release `9f5ead944c27470d872ff144fb4e08102922aaa3`; runtime flag/credentials, HMAC negative/positive checks, tenant isolation and duplicate-event handling are not yet verified, and matching protected credentials must be installed on both sides. The current PR #71 carries `Customer.emailVerifiedAt` into `verifiedFields` only when the email exists and has been verified; phone proof remains independent. Passwords, OTPs and sessions are never included. The backfill refreshes only unattempted, unclaimed `PENDING` profile events in place and preserves each original event ID so header/body signatures remain consistent. It never rewrites `RETRY`, `DELIVERED` or claimed events because the receiver may already have seen them. The read-only preflight above must return zero rows; otherwise stop and reconcile the existing source-profile/master-identity relationship on the V1 side. Never paste the secret in chat or in the repository.
 
 Local check: `tests/password-policy.test.ts`, `tests/takatak-signin-provider.test.ts` (hub calls, no password in any error), `tests/takatak-consent-cookie.test.ts` (stage, intent), `tests/takatak-signin.test.ts` (steps, stage guard, limits, no password in any cookie or body); real browser: `scripts/dev/signin-browser-check.cjs` against `scripts/dev/hub-stub.cjs` (69 checks, desktop English and phone French, see `RUN.md`).
 

@@ -6,6 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { createApi } from '../src/api/app.js';
 import { FakeVerificationProvider } from '../src/identity/identity.js';
 import { assertDestructiveAllowed } from '../src/db/safety.js';
+import { enqueueCustomerProfile } from '../src/integrations/takatak-sync.js';
 import type { TakatakIdentity } from '../src/identity/takatak-oauth.js';
 
 const suite = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -85,6 +86,47 @@ suite('TAKATAK sign-in real PostgreSQL transactions', () => {
     expect(session.emailVerifiedAt).not.toBeNull();
     const event = await prisma.takatakSyncEvent.findFirstOrThrow({ where: { externalUserId: customer.id } });
     expect(event.eventType).toBe('CUSTOMER_REGISTERED');
+    expect(event.payload).toMatchObject({ eventId: event.id, verifiedFields: ['email', 'phone'] });
+
+    // A pre-fix, never-attempted event is refreshed in place before activation.
+    await prisma.takatakSyncEvent.update({
+      where: { id: event.id },
+      data: {
+        payload: {
+          eventId: event.id,
+          eventType: 'CUSTOMER_REGISTERED',
+          sourceApplication: 'R2NETTE',
+          externalUserId: customer.id,
+          verifiedFields: [],
+        },
+      },
+    });
+    const attemptedId = `attempted-${randomUUID()}`;
+    await prisma.takatakSyncEvent.create({
+      data: {
+        id: attemptedId,
+        eventType: 'PROFILE_UPDATED',
+        externalUserId: customer.id,
+        payload: {
+          eventId: attemptedId,
+          eventType: 'PROFILE_UPDATED',
+          sourceApplication: 'R2NETTE',
+          externalUserId: customer.id,
+          verifiedFields: [],
+        },
+        status: 'RETRY',
+        attempts: 1,
+      },
+    });
+    await enqueueCustomerProfile(prisma, customer.id, 'PROFILE_UPDATED');
+    const refreshed = await prisma.takatakSyncEvent.findUniqueOrThrow({ where: { id: event.id } });
+    expect(refreshed.payload).toMatchObject({
+      eventId: event.id,
+      eventType: 'CUSTOMER_REGISTERED',
+      verifiedFields: ['email', 'phone'],
+    });
+    const attempted = await prisma.takatakSyncEvent.findUniqueOrThrow({ where: { id: attemptedId } });
+    expect(attempted.payload).toMatchObject({ eventId: attemptedId, verifiedFields: [] });
 
     // Second visit signs the same customer in; no duplicate account.
     const again = await signIn(app, 'locale=fr&returnTo=%2Faccount');

@@ -1,15 +1,47 @@
 # R2NETTE — Agent handoff
 
-## 2026-12-05 — Claude (Anthropic): branch `claude/hopeful-clarke-xvwac3` brought onto main (OTP diagnostics + disk tasks)
+## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 
-What this branch was for, and what is left of it after merging main `b879037`:
+La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
 
-- **Login phone entry (dropped).** The 2026-10-17 field report ("That phone number needs 10 digits" after typing eleven digits) is covered on main: `web/src/lib/auth.ts` formats the field as the customer types (`formatCanadianPhoneInput`) and shows a live hint, and since decision 21 (2026-11-12, owner order) phone sign-in is off on r2nette.ca anyway (`/api/v1/auth/phone/*` answer 410 unless `R2NETTE_PHONE_LOGIN=true`). The branch's own `nationalPhoneDigits` helper and its tests were removed in the merge; `auth.ts` is main's version.
-- **Kept: TAKATAK hub phone-OTP diagnostics.** `SupabasePhoneAuthProvider.diagnose()` asks the shared Supabase project live (`GET /auth/v1/settings`: phone sign-in, SMS provider, auto-confirm); `/api/v1/admin/integrations` returns it as `phoneAuth`, and `/admin#integrations` shows it as the first card. A refused `/auth/v1/otp` or `/auth/v1/verify` logs `takatak_otp_send_failed` / `takatak_otp_check_failed` with the HTTP status and GoTrue `error_code`, never the phone; rate-limit codes map to `OTP_PROVIDER_LIMIT`. OTP users are created with `data.source_application = 'R2NETTE'`, as RentAuto and takatak.ca tag theirs. All of this is dormant while phone sign-in is off; it costs one GET on the admin page.
-- **Kept: Server admin `disk-report` and `disk-reclaim`.** Read-only report (`df`, `docker system df`, biggest directories, container logs over 50 MB, journal, R2NETTE images) and a conservative reclaim (build cache, untagged layers, day-old one-off containers, logs over 100 MB truncated, journal to 200 MB, apt cache; never tagged images, Coolify containers or volumes). Documented in `docs/deployment/contabo-runbook.md`. The October ENOSPC incident itself is over: Deploy on main has succeeded since (latest 43622017001 on 2026-11-14), so these are for the next time the shared Coolify disk fills.
-- **Merge notes.** Conflicts were only in `server.ts` (kept main's `phoneLogin` flag and `notFoundHandler`, added the `consoleSink` log sink to the provider), `auth.ts` (main's version), and the three status docs. Checks run on the merged tree are listed in `WORKLOG.md`.
+La recette publique se lance avec `node scripts/verify-public-booking.cjs` après installation de Chromium pour Playwright. Elle compare le total affiché au devis du serveur et s’arrête à la connexion. La sélection d’adresse après connexion, la réservation et les fournisseurs nécessitent une preuve distincte. Stripe indiquait `configured:false`, la politique par défaut était `PAY_LATER`; le journal signale aussi Twilio, les sauvegardes hors site et les alertes sans configuration.
 
-Exact next action: owner opens the PR for this branch and merges when CI is green; no production change is needed for it. The real open items are unchanged from the 2026-11-13 sections below (booking blocked by `ROUTES_NO_ROUTE` and empty availability, Google sign-in untested live, TAKATAK sync still disabled).
+## 2026-12-05 — GPT-6 (ChatGPT) — P0 TAKATAK verified-email identity sync
+
+- **Main/deploy checkpoint:** R2NETTE main `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; exact-SHA CI [47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) passed and Deploy [47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) completed successfully with the VPS roll step. Public `/healthz` and `/readyz` were not independently re-read in this review.
+- **Authentication acceptance:** the 2026-11-13 live browser handoff recorded email-code/password registration and sign-in, TAKATAK consent and customer account access passing. Live Google sign-in remains unverified; phone sign-in is intentionally disabled.
+- **Root cause:** `Customer.emailVerifiedAt` is populated by the TAKATAK sign-in and email-first flows, but the R2NETTE profile-event builder previously emitted only phone verification in `verifiedFields`. TAKATAK could therefore receive a verified email without the proof needed to match the existing master identity.
+- **Active branch:** `codex/takatak-email-proof-sync-20261205`. The code adds `emailVerifiedAt` to the profile snapshot and includes `email` in `verifiedFields` only when both the email and verification timestamp exist; phone proof remains independent.
+- **Outbox safety:** the branch refreshes only unclaimed `PENDING` profile events with `attempts=0`, preserving the existing event ID in the payload so the HMAC header/body remain aligned. `RETRY`, `DELIVERED` and claimed events are never rewritten because the receiver may already have seen them. PostgreSQL integration tests cover pending refresh and attempted-event immutability.
+- **CI proof:** PR #71 CI [47581086842](https://github.com/takatakca/r2neet/actions/runs/47581086842) is green: 45/45 test files, 961/961 tests, 34/34 business invariants, statements/lines 85.32%, branches 81.57%, functions 88.63%; typecheck, production build, container build/start and safety invariants passed. PR remains open pending final review/merge.
+- **Important receiver behavior:** V1 `resolveIdentity` returns an existing `SourceProfile` identity before attempting a new verified-email match. If any attempted/delivered legacy event lacks proof for the customer's current email, a later corrected event must not be assumed to merge that source profile into the right master identity. The read-only SQL preflight in `docs/TAKATAK_INTEGRATION.md` must return zero rows; otherwise stop and reconcile on the V1 side before enabling sync.
+- **Receiver status:** TAKATAK V1 PR [#175](https://github.com/takatakca/takatak-v1/pull/175) merged 2026-10-16 at `1bbda2d0860dc77ec4a775904ab44e7a442874ff`. The live V1 release `9f5ead944c27470d872ff144fb4e08102922aaa3` was independently verified by [production live-readiness/browser run #47577798519](https://github.com/takatakca/takatak-v1/actions/runs/47577798519): exact release SHA matched before and after 32 public views. The R2NETTE receiver route and HMAC verifier exist at that exact production SHA. Current V1 main is `07da0f117e8ad178b806c39ab629bf29223bbaa9`; its newer GitHub production workflow [47579937000](https://github.com/takatakca/takatak-v1/actions/runs/47579937000) was **skipped**, staging migration reconciliation [47579937011](https://github.com/takatakca/takatak-v1/actions/runs/47579937011) failed, and image build [47579135869](https://github.com/takatakca/takatak-v1/actions/runs/47579135869) is build-only. This does not invalidate the verified live `9f5ead` receiver release. Runtime `R2NETTE_SYNC_ENABLED`, client ID, webhook secret and valid/invalid signed-event acceptance remain unverified; the route returns 503 when disabled/unconfigured and 401 for invalid signatures.
+- **Activation gate:** keep `TAKATAK_R2NETTE_SYNC_ENABLED=false`. First pass this branch CI and merge/deploy R2NETTE; then prove the exact V1 receiver release, invalid/missing signature rejection, valid signed acceptance, tenant isolation and duplicate-event idempotency. Install matching protected client ID/webhook secret on both sides, run backfill while delivery is off, inspect any attempted legacy events missing email proof, and only then enable. Never place secret values in code, docs, logs or chat.
+
+## 2026-12-05 — Codex coordination TAKATAK : reprise durable du lot Facebook de #69
+
+Branche `codex/facebook-durable-20261205`, basée sur la tête exacte `8d9f80c9` de #69. Reproduction indépendante : deux
+services envoyaient deux réponses à la même personne; un lot de 101 messages n'en conservait que 100; aucun worker ne
+reprenait une demande acquittée avant arrêt. Correctif : réservation PostgreSQL avant envoi, récupération au démarrage,
+accusés incertains sans renvoi, lectures Lead Ads avec reprise bornée et jeton de réservation, lot complet conservé.
+La migration est additive; la création initiale n'est pas modifiée. Les paramètres fournisseurs ne changent pas.
+
+Revue indépendante terminée, dont horodatages absents, accusés Lead Ads incomplets et arrêt pendant une reprise.
+**959/959 tests PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, deux builds et concordance
+migrations/schéma réussis. [Reçu détaillé](FACEBOOK-RELIABILITY-2026-12-05.md). La CI exacte reste la porte avant fusion;
+ensuite vérifier le vrai Roll et le SHA servi. Aucun message Meta ou paiement réel émis. Intégrer cette correction
+à #69 avant sa fusion, puis constater les connexions fournisseurs réelles.
+
+## 2026-12-05 — Claude (cloud session jolly-pascal): Facebook Page service requests + live audit
+
+- Live r2nette.ca = `b879037` (Deploy of 2026-11-14), /healthz and /readyz ok.
+- Booking: `/api/v1/quotes` returns fixed price + TPS 5 % + TVQ 9,975 %; the booking page shows them before « Confirmer ».
+- Stripe: code complete, production `payment-config` says `configured:false` (no keys). Bookings are pay-after-service
+  until the owner adds **live** keys (`sk_live_`/`pk_live_` + `STRIPE_WEBHOOK_SECRET`, endpoint
+  `https://r2nette.ca/api/v1/stripe/webhook`). A `sk_test_` key now leaves card payment off in production.
+- Facebook: new signed webhook `/api/v1/facebook/webhook`, queue in /admin › Facebook. Owner steps: `docs/FACEBOOK_PAGE.md`.
+- Next: merge the PR → Deploy → check `/api/v1/facebook/webhook` answers 503 until the `FACEBOOK_*` secrets exist, then 200
+  on the Meta handshake.
 
 ## 2026-11-13 (suite 2) — Claude (Anthropic) : courriel d’inscription r2nette.ca appliqué au centre TAKATAK et vérifié en direct
 

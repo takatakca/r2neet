@@ -7,6 +7,7 @@ import { DunningService } from '../payments/dunning-service.js';
 import { WorkerHealthService, AlertService } from '../workers/health.js';
 import { RosterService, RosterError } from '../staff/roster-service.js';
 import { CATEGORIES, SERVICES } from '../data/catalogue.js';
+import type { FacebookGraph } from '../integrations/facebook.js';
 import { workerExpectations, offHostConfigured } from '../workers/expectations.js';
 import { localToUtc, findStaffConflict, DEFAULT_BUFFERS } from '../scheduling/availability.js';
 import { acquireCapacityLocks, loadBusy } from '../db/prisma-repositories.js';
@@ -39,6 +40,8 @@ export interface OpsDeps {
   now?: () => Date;
   /** Customer phone-OTP provider, probed live on the integrations page. */
   verification?: VerificationProvider;
+  /** Graph API with the Page token; null = Facebook not connected. */
+  facebookGraph?: FacebookGraph | null;
 }
 
 declare global {
@@ -475,6 +478,44 @@ export function createOpsApi(deps: OpsDeps) {
     const status = req.body?.status;
     if (!['NEW', 'CONTACTED', 'CLOSED'].includes(status)) throw new AuthError('Invalid status.', 'VALIDATION_ERROR', 400);
     await prisma.commercialEnquiry.update({ where: { id: String(req.params.id) }, data: { status } });
+    res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true });
+  }));
+
+  /* ---------------- Facebook Page service requests ---------------- */
+
+  app.get('/api/v1/admin/facebook-requests', wrap(async (req, res) => {
+    requirePermission(req, 'callbacks.view');
+    res.setHeader('Cache-Control', 'no-store');
+    const rows = await prisma.facebookServiceRequest.findMany({
+      orderBy: { receivedAt: 'desc' },
+      take: 100,
+      // The page-scoped sender id stays on the server.
+      select: {
+        id: true, channel: true, contactName: true, email: true, phone: true, message: true,
+        status: true, replyStatus: true, detailStatus: true, lastError: true, receivedAt: true,
+      },
+    });
+    res.json({ connected: Boolean(deps.facebookGraph), requests: rows });
+  }));
+  app.patch('/api/v1/admin/facebook-requests/:id', wrap(async (req, res) => {
+    requirePermission(req, 'callbacks.act');
+    if (req.get('sec-fetch-site') === 'cross-site' || !req.is('application/json')) throw new AuthError('Use the form on this website.', 'FORBIDDEN', 403);
+    const status = req.body?.status;
+    if (!['NEW', 'CONTACTED', 'BOOKED', 'CLOSED'].includes(status)) throw new AuthError('Invalid status.', 'VALIDATION_ERROR', 400);
+    const updated = await prisma.facebookServiceRequest.updateMany({ where: { id: String(req.params.id) }, data: { status } });
+    if (updated.count === 0) throw new AuthError('Not found.', 'NOT_FOUND', 404);
+    res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true });
+  }));
+  /** Owner: subscribe the Page to this app (messages, postbacks, leads). Safe to repeat. */
+  app.post('/api/v1/admin/facebook/subscribe', wrap(async (req, res) => {
+    requirePermission(req, 'staff.manage');
+    if (req.get('sec-fetch-site') === 'cross-site' || !req.is('application/json')) throw new AuthError('Use the form on this website.', 'FORBIDDEN', 403);
+    if (!deps.facebookGraph) throw new AuthError('Facebook is not connected.', 'INTEGRATION_NOT_CONFIGURED', 503);
+    try {
+      await deps.facebookGraph.subscribePage();
+    } catch {
+      throw new AuthError('Facebook refused the subscription. Check the Page token permissions.', 'UPSTREAM_ERROR', 502);
+    }
     res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true });
   }));
 

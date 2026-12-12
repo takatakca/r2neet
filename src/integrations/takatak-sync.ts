@@ -67,6 +67,8 @@ export interface ProfileSnapshot {
   firstName: string | null;
   lastName: string | null;
   email: string | null;
+  /** Set only after the email address has been verified by an approved auth flow. */
+  emailVerifiedAt: Date | null;
   preferredLocale: string;
   registrationCompletedAt: Date | null;
   termsAcceptedAt: Date | null;
@@ -136,6 +138,10 @@ export function buildProfileEvent(
     snapshot.phones[0] ??
     null;
 
+  const verifiedFields: Array<'email' | 'phone'> = [];
+  if (snapshot.email && snapshot.emailVerifiedAt) verifiedFields.push('email');
+  if (primary?.verifiedAt) verifiedFields.push('phone');
+
   const core = {
     eventType,
     sourceApplication: 'R2NETTE' as const,
@@ -163,7 +169,7 @@ export function buildProfileEvent(
         active: true,
       })),
     },
-    verifiedFields: primary?.verifiedAt ? (['phone'] as const) : ([] as const),
+    verifiedFields,
     consentRecords: consentRecords(snapshot),
     occurredAt: occurredAt.toISOString(),
   };
@@ -259,7 +265,51 @@ export async function enqueueCustomerProfile(
   occurredAt?: Date,
 ) {
   const snapshot = await loadProfile(db, customerId);
-  const payload = buildProfileEvent(snapshot, eventType, occurredAt ?? snapshot.updatedAt);
+  const at = occurredAt ?? snapshot.updatedAt;
+
+  // An unattempted PENDING event has never left this sender. Refresh its
+  // snapshot in place (including stronger verification proof) while retaining
+  // its event ID, so the HMAC header and body still match. Never rewrite RETRY,
+  // DELIVERED or claimed events: the receiver may already have seen them.
+  const pendingProfiles = await db.takatakSyncEvent.findMany({
+    where: {
+      externalUserId: customerId,
+      eventType: {
+        in: ['CUSTOMER_REGISTERED', 'PROFILE_UPDATED', 'ADDRESS_UPDATED', 'ACCOUNT_STATUS_UPDATED'],
+      },
+      status: 'PENDING',
+      attempts: 0,
+      claimedBy: null,
+      claimedUntil: null,
+    },
+    select: { id: true, eventType: true },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  let matchingPendingId: string | null = null;
+  for (const row of pendingProfiles) {
+    const refreshed = buildProfileEvent(snapshot, row.eventType as R2NetteProfileEventType, at);
+    const refreshedPayload = { ...refreshed, eventId: row.id };
+    const result = await db.takatakSyncEvent.updateMany({
+      where: {
+        id: row.id,
+        status: 'PENDING',
+        attempts: 0,
+        claimedBy: null,
+        claimedUntil: null,
+      },
+      data: { payload: refreshedPayload as unknown as Prisma.InputJsonValue },
+    });
+    if (result.count === 1 && row.eventType === eventType && matchingPendingId === null) {
+      matchingPendingId = row.id;
+    }
+  }
+
+  if (matchingPendingId) {
+    return db.takatakSyncEvent.findUniqueOrThrow({ where: { id: matchingPendingId } });
+  }
+
+  const payload = buildProfileEvent(snapshot, eventType, at);
   return db.takatakSyncEvent.upsert({
     where: { id: payload.eventId },
     create: {

@@ -1,5 +1,11 @@
 # R2NETTE — Task queue
 
+## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
+
+Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).
+
+Suite : CI exacte, intégration de la correction à #69 puis candidat complet vers main; après publication, recevoir le vrai Roll et le SHA public. La connexion Meta, les clés Stripe live et les parcours réels restent à certifier. Aucun message ou paiement réel créé par cette revue.
+
 ## 2026-10-29 — Codex — assistant OpenAI : parcours premium (branche, non déployé)
 
 PR **46** `feat/email-first-premium-20261029` : connexion courriel avec preuve distincte du téléphone, SMS après paiement positif serveur, dialogue de réservation, paiement scoped/confirmation webhook, commercial avec file opérateur, consentement facultatif, calendrier client et GPS. Audit et blocages : [rapport de reprise](experience/2026-10-29-premium-audit.md). Ne pas confondre la branche et la production ni déclarer photos/signatures/transfert/forfaits/IA tous livrés.
@@ -18,8 +24,8 @@ Reviewed: **2026-10-16**. Continue from `AGENTS.md`, `WORKLOG.md` and `docs/AGEN
 | P0 | Real Stripe keys and signed webhook | BLOCKED: protected provider configuration | Server amount + tax, idempotent signed event, real state and refund end-to-end |
 | P0 | Off-host S3 account, alerts and recovery | BLOCKED: provider choice/secure credentials | Actual PUT/HEAD/GET digest, object retention, scratch restore with FIELD_ENCRYPTION_KEY, alert receipt |
 | P2 | Twilio/Supabase real phone authentication | DORMANT: phone sign-in is off by owner order (decision 21, `R2NETTE_PHONE_LOGIN` unset); if re-enabled, Phone provider + Twilio must be on in the shared TAKATAK Supabase project (takatak-v1 #141) | `/admin#integrations` live probe READY, then one real handset SMS login/sign-up recorded in #25; no production bypass |
-| P2 | OTP diagnostics + disk admin tasks | PR PENDING: claude/hopeful-clarke-xvwac3 rebased on main 2026-12-05 | `/admin#integrations` live probe of the TAKATAK hub phone auth, GoTrue error-code logging, `disk-report` / `disk-reclaim`; login-page phone change dropped (main has it) |
-| P0 | TAKATAK signed receiver and tenant-scoped sync | BLOCKED: receiver PR #175 and operational approval | HMAC invalid rejected; signed events accepted, receiver deployed; then enable sender |
+| P2 | OTP diagnostics + disk admin tasks | PR OPEN: claude/hopeful-clarke-xvwac3 on main 6754a73 (2026-12-11) | `/admin#integrations` live probe of the TAKATAK hub phone auth, GoTrue error-code logging, `disk-report` / `disk-reclaim`; login-page phone change dropped (main has it) |
+| P0 | TAKATAK signed receiver and tenant-scoped sync | Receiver PR #175 is merged and its route/HMAC verifier are present in live V1 SHA `9f5ead944c27470d872ff144fb4e08102922aaa3`, verified by run #47577798519. Runtime flag/client/secret and signed-event acceptance remain unverified. R2NETTE PR #71 adds verified-email proof and safe pending-event refresh; CI #47581086842 is green (961 tests, 34 invariants). Sender remains disabled. | Verify receiver runtime 503/401/200 behavior, valid signed acceptance, tenant isolation and idempotency; configure protected credentials, run backfill while off, require read-only legacy identity preflight to return zero rows, reconcile affected source profiles on V1, then enable only with evidence. |
 | P1 | Google Maps + verified dispatch origin | BLOCKED: production key/coordinates | Real address and dispatch behaviors with failure handling |
 | P1 | Customer, staff, recurrence, booking and payment smoke | TODO: controlled real-provider acceptance | FR/EN mobile/desktop, quote and slot, access scopes, cancel/reschedule, payments, workers |
 | P1 | Verify operational alerting, worker history and recovery key custody | TODO: operator live test | Owner receives test incident and sees actual worker successes/failures |

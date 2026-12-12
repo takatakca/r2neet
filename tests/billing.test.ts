@@ -103,6 +103,7 @@ d('billing scheduler', () => {
     await prisma.bookingStatusHistory.deleteMany();
     await prisma.bookingStaff.deleteMany();
     await prisma.booking.deleteMany();
+    await prisma.bookingHold.deleteMany();
     await prisma.quoteLine.deleteMany();
     await prisma.quote.deleteMany();
     await prisma.recurrenceSeries.deleteMany();
@@ -338,6 +339,7 @@ d('notifications', () => {
     await prisma.bookingStatusHistory.deleteMany();
     await prisma.bookingStaff.deleteMany();
     await prisma.booking.deleteMany();
+    await prisma.bookingHold.deleteMany();
     await prisma.quoteLine.deleteMany();
     await prisma.quote.deleteMany();
     await prisma.recurrenceSeries.deleteMany();
@@ -489,6 +491,7 @@ d('dunning', () => {
     await prisma.bookingStatusHistory.deleteMany();
     await prisma.bookingStaff.deleteMany();
     await prisma.booking.deleteMany();
+    await prisma.bookingHold.deleteMany();
     await prisma.quoteLine.deleteMany();
     await prisma.quote.deleteMany();
     await prisma.recurrenceSeries.deleteMany();
@@ -529,6 +532,19 @@ d('dunning', () => {
     expect(c.status).toBe('OPEN');
     // The old balance was settled, so only the new failure is owed.
     expect(c.totalOwedCents).toBe(9000);
+  });
+
+  it('removes settled debt from the operator totals while keeping contacted customers in the queue', async () => {
+    const contacted = await prisma.customer.create({ data: { firstName: 'Contacted fixture' } });
+    const settled = await prisma.customer.create({ data: { firstName: 'Settled fixture' } });
+    await dunning.recordFailure({ customerId, amountCents: 12000, reason: 'card_declined' });
+    const followup = await dunning.recordFailure({ customerId: contacted.id, amountCents: 9000, reason: 'expired_card' });
+    await dunning.recordFailure({ customerId: settled.id, amountCents: 6000, reason: 'card_declined' });
+    await dunning.setStatus(followup.id, 'CONTACTED', 'operator@example.test', 'Customer will update their card');
+    expect(await dunning.summary()).toEqual({ open: 2, contacted: 1, totalOwedCents: 27000 });
+    await dunning.resolveForCustomer(settled.id);
+    await dunning.resolveForCustomer(settled.id); // Duplicate success must not reduce another balance.
+    expect(await dunning.summary()).toEqual({ open: 1, contacted: 1, totalOwedCents: 21000 });
   });
 
   it('flags customers with an upcoming cleaning as more urgent', async () => {
@@ -675,6 +691,7 @@ d('notification retry and card expiry', () => {
     await prisma.bookingStatusHistory.deleteMany();
     await prisma.bookingStaff.deleteMany();
     await prisma.booking.deleteMany();
+    await prisma.bookingHold.deleteMany();
     await prisma.quoteLine.deleteMany();
     await prisma.quote.deleteMany();
     await prisma.recurrenceSeries.deleteMany();

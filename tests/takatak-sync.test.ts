@@ -18,6 +18,7 @@ function profile(): ProfileSnapshot {
     firstName: 'Marie',
     lastName: 'Tremblay',
     email: 'marie@example.test',
+    emailVerifiedAt: new Date('2026-10-01T12:00:00.000Z'),
     preferredLocale: 'fr',
     registrationCompletedAt: new Date('2026-10-01T12:00:00.000Z'),
     termsAcceptedAt: new Date('2026-10-01T12:00:00.000Z'),
@@ -55,7 +56,7 @@ describe('R2NETTE -> TAKATAK contract', () => {
 
     expect(event.sourceApplication).toBe('R2NETTE');
     expect(event.externalUserId).toBe('customer-1');
-    expect(event.verifiedFields).toEqual(['phone']);
+    expect(event.verifiedFields).toEqual(['email', 'phone']);
     expect(event.collectedFields.locale).toBe('fr');
     expect(event.collectedFields.addresses).toEqual([
       expect.objectContaining({
@@ -88,6 +89,24 @@ describe('R2NETTE -> TAKATAK contract', () => {
     ]) {
       expect(serialized).not.toContain(forbidden);
     }
+  });
+
+  it('does not mark an email verified without an email verification timestamp', () => {
+    const event = buildProfileEvent(
+      { ...profile(), emailVerifiedAt: null },
+      'PROFILE_UPDATED',
+      at,
+    );
+    expect(event.verifiedFields).toEqual(['phone']);
+  });
+
+  it('marks verified email independently when no verified phone exists', () => {
+    const event = buildProfileEvent(
+      { ...profile(), phones: [] },
+      'PROFILE_UPDATED',
+      at,
+    );
+    expect(event.verifiedFields).toEqual(['email']);
   });
 
   it('uses deterministic ids for the same profile snapshot', () => {
