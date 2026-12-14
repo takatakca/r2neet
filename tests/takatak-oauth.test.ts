@@ -294,6 +294,13 @@ describe('Continuer avec TAKATAK — sign-up and sign-in', () => {
 
 describe('TAKATAK OAuth provider boundary', () => {
   const env = { TAKATAK_SUPABASE_URL: 'https://auth.takatak.test', TAKATAK_SUPABASE_ANON_KEY: 'public-anon', TAKATAK_OAUTH_CLIENT_ID: 'r2nette-client' };
+  const ISSUER = 'https://auth.takatak.test/auth/v1';
+  const DISCOVERY = {
+    issuer: ISSUER,
+    authorization_endpoint: `${ISSUER}/oauth/authorize`,
+    token_endpoint: `${ISSUER}/oauth/token`,
+    userinfo_endpoint: `${ISSUER}/oauth/userinfo`,
+  };
 
   it('is off until the client id is set', () => {
     expect(new SupabaseTakatakOAuthProvider({ ...env, TAKATAK_OAUTH_CLIENT_ID: '' }).configured).toBe(false);
@@ -305,11 +312,7 @@ describe('TAKATAK OAuth provider boundary', () => {
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), init });
       if (String(url).endsWith('/.well-known/openid-configuration')) {
-        return new Response(JSON.stringify({
-          authorization_endpoint: 'https://auth.takatak.test/auth/v1/oauth/authorize',
-          token_endpoint: 'https://evil.example/token',
-          userinfo_endpoint: 'https://auth.takatak.test/auth/v1/oauth/userinfo',
-        }));
+        return new Response(JSON.stringify(DISCOVERY), { headers: { 'content-type': 'application/json' } });
       }
       if (String(url).endsWith('/oauth/token')) return new Response(JSON.stringify({ access_token: 'access-1', id_token: 'never-used' }));
       return new Response(JSON.stringify({ sub: 'user-1', email: 'Marie@Example.ca', email_verified: true, phone_number: '15145551212', phone_number_verified: true, name: 'Marie Tremblay' }));
@@ -325,19 +328,47 @@ describe('TAKATAK OAuth provider boundary', () => {
     expect(token.url).toBe('https://auth.takatak.test/auth/v1/oauth/token');
     const body = new URLSearchParams(String(token.init!.body));
     expect(Object.fromEntries(body)).toEqual({ grant_type: 'authorization_code', code: 'abc', client_id: 'r2nette-client', redirect_uri: CALLBACK, code_verifier: 'v'.repeat(43) });
+    const discovery = calls.find((c) => c.url.endsWith('/.well-known/openid-configuration'))!;
+    const tokenRequest = calls.find((c) => c.url.endsWith('/oauth/token'))!;
     const info = calls.find((c) => c.url.endsWith('/oauth/userinfo'))!;
+    expect(discovery.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
+    expect(tokenRequest.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
+    expect(info.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
     expect((info.init!.headers as Record<string, string>).Authorization).toBe('Bearer access-1');
   });
 
+  it('rejects wrong discovery issuer and cross-origin token endpoints before code exchange', async () => {
+    for (const doc of [
+      { ...DISCOVERY, issuer: 'https://attacker.example/auth/v1' },
+      { ...DISCOVERY, token_endpoint: 'https://attacker.example/token' },
+      { ...DISCOVERY, userinfo_endpoint: 'https://attacker.example/userinfo' },
+    ]) {
+      const calls: Array<{ url: string; init?: RequestInit }> = [];
+      const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        if (String(url).endsWith('/.well-known/openid-configuration')) return new Response(JSON.stringify(doc));
+        return new Response(JSON.stringify({ access_token: 'must-not-be-requested' }));
+      });
+      const p = new SupabaseTakatakOAuthProvider(env, fetcher as typeof fetch);
+      await expect(p.exchangeCode({ code: 'abc', verifier: 'v'.repeat(43), redirectUri: CALLBACK }))
+        .rejects.toMatchObject({ code: 'TAKATAK_AUTH_UNAVAILABLE' });
+      expect(calls.some((call) => call.url.endsWith('/oauth/token'))).toBe(false);
+    }
+  });
+
   it('treats an unverified email as no email and a rejected code as invalid', async () => {
-    const fetcher = vi.fn(async (url: string | URL | Request) => {
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/.well-known/openid-configuration')) return new Response(JSON.stringify(DISCOVERY));
       if (String(url).endsWith('/oauth/token')) return new Response(JSON.stringify({ access_token: 'a' }));
       if (String(url).endsWith('/oauth/userinfo')) return new Response(JSON.stringify({ sub: 'u', email: 'x@example.ca', email_verified: false }));
       return new Response('{}', { status: 404 });
     });
     const p = new SupabaseTakatakOAuthProvider(env, fetcher as typeof fetch);
     expect(await p.exchangeCode({ code: 'abc', verifier: 'v'.repeat(43), redirectUri: CALLBACK })).toMatchObject({ emailVerified: false });
-    const refused = new SupabaseTakatakOAuthProvider(env, (async () => new Response('{}', { status: 400 })) as typeof fetch);
+    const refused = new SupabaseTakatakOAuthProvider(env, (async (url: string | URL | Request) =>
+      String(url).endsWith('/.well-known/openid-configuration')
+        ? new Response(JSON.stringify(DISCOVERY))
+        : new Response('{}', { status: 400 })) as typeof fetch);
     await expect(refused.exchangeCode({ code: 'abc', verifier: 'v'.repeat(43), redirectUri: CALLBACK })).rejects.toMatchObject({ code: 'TAKATAK_CODE_INVALID' });
   });
 });
