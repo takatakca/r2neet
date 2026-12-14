@@ -150,9 +150,14 @@ export const INTEGRATIONS: IntegrationDescriptor[] = [
   },
   {
     key: 'takatak_auth',
-    label: 'TAKATAK Auth (Supabase Phone/Twilio + Google)',
-    requiredEnv: ['TAKATAK_SUPABASE_URL', 'TAKATAK_SUPABASE_ANON_KEY'],
-    blocks: 'Customer phone verification and Google account sign-in',
+    label: 'TAKATAK Auth (email code + Google)',
+    requiredEnv: [
+      'TAKATAK_SUPABASE_URL',
+      'TAKATAK_SUPABASE_ANON_KEY',
+      'TAKATAK_OAUTH_CLIENT_ID',
+      'FIELD_ENCRYPTION_KEY',
+    ],
+    blocks: 'Customer email-code and Google sign-in with an encrypted TAKATAK consent handoff; SMS/phone login is disabled',
   },
   {
     key: 'twilio_voice',
@@ -209,7 +214,13 @@ export function integrationStatus(
   env: Record<string, string | undefined> = process.env,
 ): IntegrationState[] {
   return INTEGRATIONS.map((i) => {
-    const missing = i.requiredEnv.filter((k) => !env[k] || env[k]!.trim() === '');
+    const missing = i.requiredEnv.filter((k) => {
+      const value = env[k]?.trim();
+      if (!value) return true;
+      // The TAKATAK consent handoff cannot encrypt its cookie with a short key.
+      if (i.key === 'takatak_auth' && k === 'FIELD_ENCRYPTION_KEY') return value.length < 32;
+      return false;
+    });
     return {
       key: i.key,
       label: i.label,

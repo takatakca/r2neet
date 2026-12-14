@@ -1,5 +1,15 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-14 — GPT-6 (ChatGPT) — TAKATAK Auth continuation
+
+- **Current production verdict: NO-GO.** Fresh read-only public GETs at 07:11 EST: r2nette.ca, www.r2nette.ca, /healthz, /readyz, /api/v1/health returned HTTP 503. TAKATAK V1 public health/live/ready/version and MIMT JWKS endpoints returned HTTP 503. The legacy backend returned liveness ok, readiness ready, and served SHA 8e3614626d847e720c0c62a0ae9291486c0f844c, 43 commits behind backend main 02bb7debd52a7983688f2b7b125d50827a2f2f83.
+- **PR #79 active branch:** fix/auth-discovery-issuer-validation-20261214. Prior exact-head CI on c60a28143b01c74ec1b4113e14028a5a25f9419b, run 49263457095, passed all five jobs: tests/coverage, safety invariants, container build/start, typecheck/build and aggregate CI. New continuation adds an accurate TAKATAK Auth integration-status contract and documentation; new exact-head CI is pending.
+- **Independent correction on the PR branch:** the R2NETTE integration panel no longer calls TAKATAK Auth Phone/Twilio + Google or reports CONNECTED with only the Supabase URL/anon key. It now reflects email-code + Google and requires Supabase URL, anon key, OAuth client ID, and a field-encryption key of at least 32 characters. Regression tests cover missing OAuth client ID and short encryption key.
+- **Owner boundary:** decision 21 still means email-code + Google sign-in only; SMS/phone-number login remains disabled. The existing OIDC phone claim is a separate consent/data scope. It remains unchanged pending explicit owner decision. No phone/SMS login or Twilio SMS was enabled.
+- **No production transaction or change:** no login/logout, email/SMS, password/reset, payment, secret read/change, DB mutation, Coolify change, merge or deploy. The new code commit is source-only.
+
+**Next:** wait for exact-head CI; continue source-level security review. Production recovery still requires authorized read-only Coolify inspection and fresh public health/version/JWKS receipts. V1 PR #614 remains subject to its existing read-only hold until that hold is explicitly lifted. Do not certify SSO until the public routes recover and a permitted end-to-end acceptance is evidenced.
+
 ## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 
 La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
