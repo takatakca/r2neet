@@ -7,6 +7,13 @@ import {
 } from '../src/identity/takatak-oauth.js';
 
 const env = { TAKATAK_SUPABASE_URL: 'https://auth.takatak.test', TAKATAK_SUPABASE_ANON_KEY: 'public-anon', TAKATAK_OAUTH_CLIENT_ID: 'r2nette-client' };
+const ISSUER = 'https://auth.takatak.test/auth/v1';
+const DISCOVERY = {
+  issuer: ISSUER,
+  authorization_endpoint: `${ISSUER}/oauth/authorize`,
+  token_endpoint: `${ISSUER}/oauth/token`,
+  userinfo_endpoint: `${ISSUER}/oauth/userinfo`,
+};
 const CALLBACK = 'https://r2nette.ca/api/v1/auth/takatak/callback';
 const AUTH_ID = 'abcdefghijklmnopqrstuvwxyz234567';
 type Call = { url: string; init?: RequestInit };
@@ -30,6 +37,7 @@ describe('TAKATAK hub: email code', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe('https://auth.takatak.test/auth/v1/otp');
     expect(calls[0]!.init!.method).toBe('POST');
+    expect(calls[0]!.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
     expect(bodyOf(calls[0]!)).toEqual({ email: 'marie@example.ca', create_user: true });
     expect(headersOf(calls[0]!).apikey).toBe('public-anon');
   });
@@ -106,11 +114,33 @@ describe('TAKATAK hub: Google', () => {
   });
 });
 
+describe('TAKATAK OIDC discovery trust boundary', () => {
+  it.each([
+    { issuer: 'https://attacker.example/auth/v1', authorization_endpoint: DISCOVERY.authorization_endpoint, token_endpoint: DISCOVERY.token_endpoint, userinfo_endpoint: DISCOVERY.userinfo_endpoint },
+    { ...DISCOVERY, token_endpoint: 'https://attacker.example/token' },
+    { ...DISCOVERY, userinfo_endpoint: 'http://auth.takatak.test/auth/v1/userinfo' },
+    { ...DISCOVERY, authorization_endpoint: 'https://user:pass@auth.takatak.test/auth/v1/authorize' },
+  ])('fails closed for mismatched issuer or unapproved endpoint metadata', async (doc) => {
+    const f = fakeFetch((url) => url.includes('/.well-known/') ? json(doc) : json({}));
+    const p = new SupabaseTakatakOAuthProvider(env, f.fetcher);
+    await expect(p.authorizationUrl({ redirectUri: CALLBACK, challenge: 'c'.repeat(43), state: 's'.repeat(43), locale: 'fr' }))
+      .rejects.toMatchObject({ code: 'TAKATAK_AUTH_UNAVAILABLE' });
+    expect(f.calls.some((call) => call.url.endsWith('/oauth/token'))).toBe(false);
+  });
+
+  it('does not fall back to guessed endpoints when discovery is missing or unavailable', async () => {
+    const missing = fakeFetch(() => json({}, 404));
+    await expect(new SupabaseTakatakOAuthProvider(env, missing.fetcher).authorizationUrl({
+      redirectUri: CALLBACK, challenge: 'c'.repeat(43), state: 's'.repeat(43), locale: 'fr',
+    })).rejects.toMatchObject({ code: 'TAKATAK_AUTH_UNAVAILABLE' });
+  });
+});
+
 describe('TAKATAK hub: consent on r2nette.ca', () => {
   const begin = { redirectUri: CALLBACK, challenge: 'c'.repeat(43), state: 's'.repeat(43), locale: 'fr' as const };
 
   it('begins an authorization and reads the id from the consent redirect', async () => {
-    const ok = fakeFetch((url) => url.includes('/.well-known/') ? json({}, 404)
+    const ok = fakeFetch((url) => url.includes('/.well-known/') ? json(DISCOVERY)
       : new Response(null, { status: 302, headers: { location: `https://takatak.ca/oauth/consent?authorization_id=${AUTH_ID}` } }));
     const p = new SupabaseTakatakOAuthProvider(env, ok.fetcher);
     await expect(p.beginAuthorization(begin)).resolves.toBe(AUTH_ID);
