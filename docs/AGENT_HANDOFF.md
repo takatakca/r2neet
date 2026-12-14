@@ -1,5 +1,16 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-13 — GPT-6 (ChatGPT): production 503 recovery runbook
+
+Latest repository evidence is PR [#76](https://github.com/takatakca/r2neet/pull/76), updated 2026-12-14 03:06 UTC (2026-12-13 22:06 Toronto): read-only report says `r2nette.ca` and `www` return Coolify fallback HTTP 503 on `/`, `/healthz`, `/readyz` and API routes; `takatak.ca` also returned 503 on the same server while `mimt.ca` returned 200. The report records A `31.220.96.134`. This does not prove the root cause. Candidate causes include maintenance mode, stopped/unhealthy container, domain/port/health-check mismatch, proxy/network routing, or DNS divergence.
+
+Added [`docs/PRODUCTION_503_RECOVERY.md`](PRODUCTION_503_RECOVERY.md) on branch `codex/r2nette-production-503-recovery-20261213`: read-only external classification; owner-only Coolify inspection; R2NETTE-only corrective branches; explicit no-global-prune/no-volume/no-other-tenant guardrails; two-pass recovery acceptance matrix; separate booking/payment/Meta/sync blockers. This is an operator runbook, not proof of recovery. No DNS, secrets, app settings, database, production resource, payment, booking, customer record or external message was changed. No merge or deployment performed.
+
+Last recorded known-good production release remains `6754a73b4c16798edacd918976735c7fa674b9b4`, Deploy/Roll run `47590771587`; PR #75 is still open with booking-readiness and dormant TAKATAK sync preflight changes, and PR #76 is notes-only. Do not merge either PR as a speculative fix for the current proxy 503. The public page content was retrievable from the web index, but direct health endpoints could not be verified by the web reader; this is not a live health certification.
+
+**Next owner action:** inspect the R2NETTE Coolify resource and classify maintenance/container/domain/port/proxy state using the runbook. Apply only a confirmed R2NETTE-scoped correction with explicit owner approval, then capture two independent successful external checks for `/`, `/healthz`, `/readyz`, and `/api/v1/health`, plus the exact served SHA. Continue booking-capacity work in issue #73 only after the site is healthy.
+
+
 ## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 
 La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
