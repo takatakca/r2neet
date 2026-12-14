@@ -1,6 +1,6 @@
 # Work log
 
-- 2026-12-14 | Claude (Opus 5.5, session « R2NETTE finalisation », relance 15:08 HNE) | claude/r2nette-delta-loi25-20261214 → PR | active | Delta-check à frais site/CI/TXT Merchant Center (production revenue en 200, 2 passes 14:02 et 20:09 UTC) + Loi 25 : responsable de la protection des renseignements personnels nommé dans /privacy | PR, CI exacte de la tête, notes Drive « 6. Site web, hébergement & serveur »
+- 2026-12-14 | Claude (Opus 5.5, session « R2NETTE finalisation », relance 15:08 HNE) | claude/r2nette-delta-loi25-20261214 → [PR #80](https://github.com/takatakca/r2neet/pull/80) | PR #80, non fusionnée | Delta-check à frais : production revenue (2 passes 14:02 et 20:09 UTC), build servi prouvé = main 6754a73 (index + 7/7 ressources identiques), CI main verte, TXT r2nette.ca = SPF seul (aucun Merchant Center consigné), #73 = 0 créneau sur 14 jours ; Loi 25 : Pierre Lévesque nommé dans /privacy (FR/EN) | Matt : fusion (= Deploy) et choix de l'adresse du responsable ; ES, pop-up, #73, #74, Meta restent ouverts (voir AGENT_HANDOFF)
 
 - 2026-12-05 | Codex (OpenAI) | codex/production-booking-acceptance-20261205 | PR de correction et recette | Départ de trajet montréalais corrigé lorsque la longitude ouest est fournie sans signe. Ajout de la recette publique de devis jusqu’à la connexion. | Suivre CI, Roll VPS, recette publique et validation d’adresse authentifiée.
 
