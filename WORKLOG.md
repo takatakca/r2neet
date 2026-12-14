@@ -1,6 +1,6 @@
 # Work log
 
-- 2026-12-13 | GPT-6 (ChatGPT) | codex/r2nette-production-503-recovery-20261213 → PR pending | blocked: owner Coolify inspection | Verified main `6754a73b4c16798edacd918976735c7fa674b9b4`; PR #76 reports Coolify fallback 503 on r2nette.ca/www at 2026-12-14 03:06 UTC; added R2NETTE-only read-first recovery runbook `docs/PRODUCTION_503_RECOVERY.md`; no production changes | owner inspects R2NETTE resource maintenance/container/domain/port/proxy state, performs only approved scoped fix, then records two successful external health matrices
+- 2026-12-13 | GPT-6 (ChatGPT) | codex/r2nette-production-503-recovery-20261213 → [PR #78](https://github.com/takatakca/r2neet/pull/78) | blocked: owner Coolify inspection | Verified main `6754a73b4c16798edacd918976735c7fa674b9b4`; PR #76 reports Coolify fallback 503 on r2nette.ca/www at 2026-12-14 03:06 UTC; added R2NETTE-only read-first recovery runbook `docs/PRODUCTION_503_RECOVERY.md`; no production changes | owner inspects R2NETTE resource maintenance/container/domain/port/proxy state, performs only approved scoped fix, then records two successful external health matrices
 
 - 2026-12-05 | Codex (OpenAI) | codex/production-booking-acceptance-20261205 | PR de correction et recette | Départ de trajet montréalais corrigé lorsque la longitude ouest est fournie sans signe. Ajout de la recette publique de devis jusqu’à la connexion. | Suivre CI, Roll VPS, recette publique et validation d’adresse authentifiée.
 
