@@ -329,10 +329,10 @@ describe('TAKATAK OAuth provider boundary', () => {
     const body = new URLSearchParams(String(token.init!.body));
     expect(Object.fromEntries(body)).toEqual({ grant_type: 'authorization_code', code: 'abc', client_id: 'r2nette-client', redirect_uri: CALLBACK, code_verifier: 'v'.repeat(43) });
     const discovery = calls.find((c) => c.url.endsWith('/.well-known/openid-configuration'))!;
-    const token = calls.find((c) => c.url.endsWith('/oauth/token'))!;
+    const tokenRequest = calls.find((c) => c.url.endsWith('/oauth/token'))!;
     const info = calls.find((c) => c.url.endsWith('/oauth/userinfo'))!;
     expect(discovery.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
-    expect(token.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
+    expect(tokenRequest.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
     expect(info.init).toMatchObject({ redirect: 'error', cache: 'no-store' });
     expect((info.init!.headers as Record<string, string>).Authorization).toBe('Bearer access-1');
   });
