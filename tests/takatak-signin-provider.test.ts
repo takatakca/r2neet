@@ -151,10 +151,10 @@ describe('TAKATAK hub: consent on r2nette.ca', () => {
     expect(sent.searchParams.get('state')).toBe('s'.repeat(43));
     expect(sent.searchParams.get('code_challenge')).toBe('c'.repeat(43));
 
-    const foreign = new SupabaseTakatakOAuthProvider(env, fakeFetch((url) => url.includes('/.well-known/') ? json({}, 404)
+    const foreign = new SupabaseTakatakOAuthProvider(env, fakeFetch((url) => url.includes('/.well-known/') ? json(DISCOVERY)
       : new Response(null, { status: 302, headers: { location: `https://evil.example/oauth/consent?authorization_id=${AUTH_ID}` } })).fetcher);
     await expect(foreign.beginAuthorization(begin)).rejects.toMatchObject({ code: 'CONSENT_INVALID' });
-    const badId = new SupabaseTakatakOAuthProvider(env, fakeFetch((url) => url.includes('/.well-known/') ? json({}, 404)
+    const badId = new SupabaseTakatakOAuthProvider(env, fakeFetch((url) => url.includes('/.well-known/') ? json(DISCOVERY)
       : new Response(null, { status: 302, headers: { location: 'https://takatak.ca/oauth/consent?authorization_id=ABC' } })).fetcher);
     await expect(badId.beginAuthorization(begin)).rejects.toMatchObject({ code: 'CONSENT_INVALID' });
     const down = new SupabaseTakatakOAuthProvider(env, fakeFetch((url) => url.includes('/.well-known/') ? json({}, 404) : json({}, 500)).fetcher);
