@@ -1,5 +1,57 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-16 — Claude (Opus 5.5) — Relance finalisation : SHA servi prouvé, #80 remise à jour, pop-up d'inscription (session « R2NETTE finalisation », relance 08:01 HNE)
+
+**Verrou vérifié avant toute écriture : aucun.** Relus : WORKLOG de main et des PR ouvertes #75, #76, #78, #79, #80 ; notes Drive « Rapide 2 Nette » (dont la note Taktak du 14 déc. sur #81 et #73) ; passes KLEAN du 15 et du 16 déc. (surveillance de file seulement, aucune revendication R2NETTE). La PR #81 (Taktak) a été fusionnée le 15 déc. à 20:12 UTC et déployée (Deploy 49636956550).
+
+**Production — vérifié le 16 déc. à 13:02 UTC** : `/` 200, `/healthz` alive, `/readyz` ready, `/api/v1/health` ok ; `www` et `http://` → 301 vers l'apex ; DNS inchangé (A `31.220.96.134`, TXT = SPF seulement) ; paiement `configured:false` / `PAY_LATER` et webhook Facebook 503 inchangés.
+
+**SHA servi = main `f553bec8` (prouvé)**
+- Image `ghcr.io/takatakca/r2neet:f553bec8…` : étiquette `org.opencontainers.image.revision` et `R2NETTE_GIT_SHA` = `f553bec8…`, créée 2026-12-15T20:14:55Z.
+- Horodatages des fichiers `dist/` de l'image = en-têtes `Last-Modified` servis en direct (5/5 : `index.html`, `privacy.html` et 3 ressources, 20:14:47–48 GMT) ; `index.html` identique (md5 `f33e09d683f3`).
+- `src/` de l'image = git `f553bec8` pour les 2 fichiers de #81 (différents de `6754a73`).
+- Journal du Deploy 49636956550 : « Deploy verified for commit f553bec8… », `/healthz ok`, `/readyz ok`.
+- Méthode reproductible : jeton anonyme GHCR → manifeste amd64 → couche « COPY /app/dist » → mtime des fichiers comparé aux en-têtes `Last-Modified`.
+
+**PR #80** : redevenue fusionnable (main fusionnée dans sa branche, conflit WORKLOG résolu en gardant les deux lignes). Toujours non fusionnée ; le contact du responsable reste à choisir par Matt.
+
+**PR #82 (cette branche)** — directive « pop-up d'inscription avec le rabais nouveau client » :
+- `web/src/lib/welcome-offer.ts` : montants lus dans `GET /api/v1/promotions/public` (aujourd'hui 20 $ grand ménage, 15 $ ménage de base) ; accueil seulement, visiteur non connecté, après la réponse au bandeau de témoins, jamais par-dessus un autre dialogue ; fermer ou suivre le bouton = pause de 30 jours ; « Créer mon compte » → `/signup?returnTo=/#book`.
+- Montant de la carte d'offre du héros au format de la langue (« 20 $ » en français).
+- Tests `tests/welcome-offer.test.ts` (13) ; contrôle navigateur local (Chrome sans tête, API de production en lecture seule) : FR mobile, EN bureau, `/#book`, réservation déjà ouverte.
+
+**Constat (existant, non modifié)** : sur `/#book`, la réservation s'ouvre en modal et rend le bandeau de témoins inaccessible tant qu'elle est ouverte.
+
+**Restant**
+1. Matt : fusionner #80 (choisir le contact du responsable) et #82 ; chaque fusion déclenche un Deploy.
+2. Espagnol (ES) : en cours dans cette branche.
+3. Propriétaire : #73 employés et heures réels dans /admin ; #74 clés Stripe live ; secrets Meta ; sauvegardes hors site et alertes ; Merchant Center ou Search Console (création de compte, puis TXT MochaHost).
+
+## 2026-12-14 — Claude (Opus 5.5) — Delta-check à frais + Loi 25 (session « R2NETTE finalisation », relance 15:08 HNE)
+
+**Verrou vérifié avant toute écriture : aucun.** Relus : WORKLOG de main et des têtes des PR #75, #76, #78, #79 ; notes Drive « MAIN › Rapide 2 Nette » (fiche maître, « 6. Site web, hébergement & serveur », « 3. Google ») ; fichier maître de coordination ; journal en direct ; fichier hébergement (dernière entrée : audit « SERVER HOSTING » 15:05 HNE, hors R2NETTE) ; inventaire BIZDEV 09:05 HNE (lecture seule, marques de restaurants). La PR #79 (ChatGPT, OIDC) n'est pas touchée.
+
+**Production revenue — vérifié en 2 passes (14:02:23 UTC et 20:09:01 UTC)**
+- `https://r2nette.ca/` 200 (87 372 o, « Book a cleaning — R2NETTE Montréal ») ; `/healthz` 200 `alive` ; `/readyz` 200 `ready` ; `/api/v1/health` 200 `{"ok":true}` ; `www` et `http://` → 301 vers `https://r2nette.ca/` ; `/privacy` 200.
+- **Build servi = main `6754a73`** : `npm ci && vite build` local sur `6754a73` → `dist/index.html` identique octet pour octet à l'accueil servi (md5 `f33e09d683f3`, 87 372 o) et 7/7 ressources référencées identiques (`index-BlGeLa3Z.js`, `index-CALL5mDf.js`, `api-BQ1LDqKf.js`, `checkout-MmlOfh6R.js`, `consent-DDnM233J.js`, `consent-C91BZifS.css`, `modulepreload-polyfill-B5Qt9EMX.js`). `last-modified` 2026-12-06 01:00:58 GMT = Deploy 47590771587.
+- Le service est revenu entre 13:50 et 13:58 UTC (relevé indépendant du fil BIZDEV). `uptimeSec` montre deux démarrages du processus, ≈ 13:55 UTC puis ≈ 15:29 UTC, même image. Qui a agi et pourquoi : non consigné dans les notes lues — à écrire par l'opérateur.
+- DNS inchangé : A `31.220.96.134` (vps1), `www` CNAME apex, NS `mysecurecloudhost`, SOA `2026111201`. Certificat Let's Encrypt (YR2), échéance 2027-03-06.
+- Inchangés : `/api/v1/payment-config` `configured:false` / `PAY_LATER` (Stripe live = propriétaire, #74) ; `/api/v1/facebook/webhook` 503 `INTEGRATION_NOT_CONFIGURED` (secrets Meta = propriétaire).
+- Réservation (#73) : `GET /api/v1/availability` = 0 créneau sur 14 jours (14 au 27 déc.) pour `svc_basic_1x3` et `svc_deep_1x3` ; disponibilités du personnel à configurer dans /admin (propriétaire).
+
+**CI** : main `6754a73` — CI 47590633837 réussie, Deploy 47590771587 réussi, Restore drill 47918495005 réussi (7 déc.). PR #79 tête `63f08fa9` : CI 49289115721 réussie. Aucun run en échec ; aucun run entre 14:00 et 20:10 UTC.
+
+**TXT Merchant Center** : TXT de `r2nette.ca` = SPF seulement ; aucun `google-site-verification` ; aucune balise meta de vérification sur l'accueil. Aucune valeur TXT ni compte Merchant Center ou Search Console R2NETTE n'est consigné (dossier Drive « 3. Google » : rien) → rien qu'un agent puisse poser. Si Matt veut Merchant Center ou Search Console pour R2NETTE : création ou revendication du compte, puis TXT dans la zone MochaHost (gestes propriétaire).
+
+**Corrigé dans cette branche (non servi avant fusion + Deploy)** : `web/public/privacy.html` nomme le responsable de la protection des renseignements personnels (Loi 25) : Pierre Lévesque, en français et en anglais, joignable par l'adresse confidentialité déjà publiée `r2nette.ca@gmail.com` ; date de mise à jour 2026-12-14.
+
+**Restant exact**
+1. Fusion de cette PR par Matt (la fusion déclenche le Deploy d'une image identique hormis la politique). Choisir l'adresse du responsable : `r2nette.ca@gmail.com` (mise) ou `support@takatak.ca` (utilisée par les gabarits de marques). Aucun téléphone ajouté : le numéro public est en vérification (#77).
+2. Langue ES absente (directive FR/EN/ES) : chantier dédié — `web/src/i18n/index.ts` (≈ 390 clés), 28 branches `locale === 'fr'`, schémas serveur `z.enum(['en','fr'])` (`src/api/app.ts`, `email-first.ts`, `takatak-signin.ts`, `commercial.ts`), gabarits courriel/SMS `src/notifications/notification-service.ts`, pages statiques privacy/terms/commercial. Ajouter `es` côté client seul ferait échouer l'inscription (400).
+3. Pop-up d'inscription avec rabais nouveau client : absente. L'offre existe en carte d'accueil (`promoCard`, montant tiré du moteur de promotions, jamais saisi) → décision UX de Matt.
+4. Inchangés : #73 créneaux, #74 Stripe live, Meta, sauvegardes hors site et alertes, synchro TAKATAK (propriétaire ou fournisseurs).
+5. PR #75, #76, #78 et #79 attendent Matt ; #76 et #78 décrivent une panne aujourd'hui résolue.
+
 ## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 
 La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
