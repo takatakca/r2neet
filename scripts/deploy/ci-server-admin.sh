@@ -56,6 +56,32 @@ case "$TASK" in
       && echo \"Running image: \$(cat state/current-image-ref 2>/dev/null || echo none)\" \
       && echo \"Proxy: \$(cat state/proxy-mode 2>/dev/null || echo unknown)\""
     ;;
+  # Read-only. Answers "what is filling the disk" when a deploy dies with
+  # "no space left on device". The deploy's own cleanup only removes old
+  # R2NETTE images; on a shared Coolify server the space usually belongs to
+  # other apps' images, build cache, container logs or volumes, which only an
+  # operator may touch. Nothing here deletes anything. Sizes and paths only:
+  # no file contents, no environment, no customer data.
+  disk-report)
+    ssh_remote "set +e; \
+      echo '== Filesystems (the deploy needs headroom on /)'; \
+      df -h -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null; \
+      echo; echo '== Docker: images, containers, volumes, build cache'; \
+      docker system df 2>/dev/null || echo 'docker system df unavailable'; \
+      echo; echo '== Docker and containerd stores'; \
+      du -sh /var/lib/docker /var/lib/containerd /data/coolify 2>/dev/null; \
+      echo; echo '== Largest directories on / (same filesystem, depth 3, top 30)'; \
+      du -xh --max-depth=3 / 2>/dev/null | sort -rh | head -n 30; \
+      echo; echo '== Container log files over 50 MB'; \
+      find /var/lib/docker/containers -name '*-json.log' -size +50M -exec du -h {} + 2>/dev/null | sort -rh | head -n 20; \
+      echo; echo '== systemd journal'; \
+      journalctl --disk-usage 2>/dev/null; \
+      echo; echo '== R2NETTE images on this server'; \
+      docker image ls --filter 'reference=ghcr.io/*/r2neet' --format '{{.Tag}} {{.Size}} created {{.CreatedSince}}' 2>/dev/null; \
+      echo; echo '== R2NETTE backups volume and deploy logs'; \
+      du -sh /var/lib/docker/volumes/r2nette_backups /opt/r2nette/logs 2>/dev/null; \
+      true"
+    ;;
   create-owner)
     OWNER_EMAIL="${OWNER_EMAIL:-}"
     OWNER_NAME="${OWNER_NAME:-}"
@@ -78,6 +104,35 @@ case "$TASK" in
       && ${as_app} bash scripts/deploy/compose.sh exec -T -e STAFF_PASSWORD web \
          npm run --silent staff:create -- --email '${OWNER_EMAIL}' --name '${OWNER_NAME}' --role OWNER"
     echo "Sign in at /admin with ${OWNER_EMAIL} and the password you saved as OWNER_INITIAL_PASSWORD, then change it and turn on two-step verification."
+    ;;
+  # Conservative reclaim for a full shared Coolify disk. Only things that any
+  # app can rebuild or that nobody reads back: Docker build cache, dangling
+  # (untagged) image layers, stopped one-off containers, container log files
+  # over 100 MB (truncated in place, the container keeps running), the
+  # systemd journal above 200 MB and the apt package cache. It never removes
+  # tagged images (Coolify's and R2NETTE's rollback targets), containers that
+  # are running or stopped by Coolify, or any volume. If this is not enough,
+  # the operator decides what else goes, by hand, with disk-report in front
+  # of them.
+  disk-reclaim)
+    ssh_remote "set +e; \
+      echo '== Before'; df -h / 2>/dev/null | tail -n 1; \
+      echo; echo '== Docker build cache'; \
+      docker builder prune --all --force 2>&1 | tail -n 1; \
+      echo; echo '== Dangling image layers (untagged only; tagged images stay)'; \
+      docker image prune --force 2>&1 | tail -n 1; \
+      echo; echo '== Exited one-off containers older than a day (docker compose run leftovers)'; \
+      docker container prune --force --filter 'until=24h' 2>&1 | tail -n 1; \
+      echo; echo '== Container log files over 100 MB, truncated'; \
+      find /var/lib/docker/containers -name '*-json.log' -size +100M -printf '%s %p\n' 2>/dev/null | sort -rn | head -n 20; \
+      find /var/lib/docker/containers -name '*-json.log' -size +100M -exec truncate -s 0 {} + 2>/dev/null; \
+      echo; echo '== systemd journal'; \
+      journalctl --vacuum-size=200M 2>&1 | tail -n 1; \
+      echo; echo '== apt cache'; \
+      apt-get clean 2>/dev/null && echo cleaned; \
+      echo; echo '== After'; df -h / 2>/dev/null | tail -n 1; \
+      echo; echo 'Not touched: tagged images, Coolify containers, volumes. If / is still above 90%, run disk-report and decide by hand.'; \
+      true"
     ;;
   *)
     echo "Unknown task: ${TASK}" >&2

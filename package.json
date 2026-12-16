@@ -30,6 +30,7 @@
     "ci": "npx tsc --noEmit && npm run build && npx vitest run",
     "test:invariants": "vitest run --reporter=json --outputFile=/tmp/vitest-results.json && vite-node scripts/check-invariants.ts -- /tmp/vitest-results.json",
     "sync:takatak-backfill": "vite-node scripts/takatak-sync-backfill.ts",
+    "sync:takatak-preflight": "vite-node scripts/takatak-sync-preflight.ts",
     "test:browser:premium": "vite-node scripts/verify-premium-browser.ts"
   },
   "devDependencies": {
