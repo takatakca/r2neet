@@ -1,5 +1,32 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-16 — Claude (Opus 5.5) — Relance finalisation : SHA servi prouvé, #80 remise à jour, pop-up d'inscription (session « R2NETTE finalisation », relance 08:01 HNE)
+
+**Verrou vérifié avant toute écriture : aucun.** Relus : WORKLOG de main et des PR ouvertes #75, #76, #78, #79, #80 ; notes Drive « Rapide 2 Nette » (dont la note Taktak du 14 déc. sur #81 et #73) ; passes KLEAN du 15 et du 16 déc. (surveillance de file seulement, aucune revendication R2NETTE). La PR #81 (Taktak) a été fusionnée le 15 déc. à 20:12 UTC et déployée (Deploy 49636956550).
+
+**Production — vérifié le 16 déc. à 13:02 UTC** : `/` 200, `/healthz` alive, `/readyz` ready, `/api/v1/health` ok ; `www` et `http://` → 301 vers l'apex ; DNS inchangé (A `31.220.96.134`, TXT = SPF seulement) ; paiement `configured:false` / `PAY_LATER` et webhook Facebook 503 inchangés.
+
+**SHA servi = main `f553bec8` (prouvé)**
+- Image `ghcr.io/takatakca/r2neet:f553bec8…` : étiquette `org.opencontainers.image.revision` et `R2NETTE_GIT_SHA` = `f553bec8…`, créée 2026-12-15T20:14:55Z.
+- Horodatages des fichiers `dist/` de l'image = en-têtes `Last-Modified` servis en direct (5/5 : `index.html`, `privacy.html` et 3 ressources, 20:14:47–48 GMT) ; `index.html` identique (md5 `f33e09d683f3`).
+- `src/` de l'image = git `f553bec8` pour les 2 fichiers de #81 (différents de `6754a73`).
+- Journal du Deploy 49636956550 : « Deploy verified for commit f553bec8… », `/healthz ok`, `/readyz ok`.
+- Méthode reproductible : jeton anonyme GHCR → manifeste amd64 → couche « COPY /app/dist » → mtime des fichiers comparé aux en-têtes `Last-Modified`.
+
+**PR #80** : redevenue fusionnable (main fusionnée dans sa branche, conflit WORKLOG résolu en gardant les deux lignes). Toujours non fusionnée ; le contact du responsable reste à choisir par Matt.
+
+**PR #82 (cette branche)** — directive « pop-up d'inscription avec le rabais nouveau client » :
+- `web/src/lib/welcome-offer.ts` : montants lus dans `GET /api/v1/promotions/public` (aujourd'hui 20 $ grand ménage, 15 $ ménage de base) ; accueil seulement, visiteur non connecté, après la réponse au bandeau de témoins, jamais par-dessus un autre dialogue ; fermer ou suivre le bouton = pause de 30 jours ; « Créer mon compte » → `/signup?returnTo=/#book`.
+- Montant de la carte d'offre du héros au format de la langue (« 20 $ » en français).
+- Tests `tests/welcome-offer.test.ts` (13) ; contrôle navigateur local (Chrome sans tête, API de production en lecture seule) : FR mobile, EN bureau, `/#book`, réservation déjà ouverte.
+
+**Constat (existant, non modifié)** : sur `/#book`, la réservation s'ouvre en modal et rend le bandeau de témoins inaccessible tant qu'elle est ouverte.
+
+**Restant**
+1. Matt : fusionner #80 (choisir le contact du responsable) et #82 ; chaque fusion déclenche un Deploy.
+2. Espagnol (ES) : en cours dans cette branche.
+3. Propriétaire : #73 employés et heures réels dans /admin ; #74 clés Stripe live ; secrets Meta ; sauvegardes hors site et alertes ; Merchant Center ou Search Console (création de compte, puis TXT MochaHost).
+
 ## 2026-12-14 — Claude (Opus 5.5) — Delta-check à frais + Loi 25 (session « R2NETTE finalisation », relance 15:08 HNE)
 
 **Verrou vérifié avant toute écriture : aucun.** Relus : WORKLOG de main et des têtes des PR #75, #76, #78, #79 ; notes Drive « MAIN › Rapide 2 Nette » (fiche maître, « 6. Site web, hébergement & serveur », « 3. Google ») ; fichier maître de coordination ; journal en direct ; fichier hébergement (dernière entrée : audit « SERVER HOSTING » 15:05 HNE, hors R2NETTE) ; inventaire BIZDEV 09:05 HNE (lecture seule, marques de restaurants). La PR #79 (ChatGPT, OIDC) n'est pas touchée.
