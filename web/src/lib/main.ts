@@ -46,10 +46,13 @@ import {
   type Booking,
 } from './api.js';
 import { checkoutMode, mapPaymentError, type PaymentConfig } from './checkout.js';
+import { scheduleWelcomeOffer, refreshWelcomeOffer, formatOfferAmount } from './welcome-offer.js';
 
 type BootState = 'BOOTING' | 'READY' | 'API_UNAVAILABLE' | 'FRONTEND_ERROR';
 
 let locale: Locale = detectLocale();
+/** Biggest live new-client offer, kept so a language switch re-formats it. */
+let promoTargetCents: number | null = null;
 const t = (k: string, v: Record<string, string | number> = {}) => translate(locale, k, v);
 
 const S = { ...emptyDraft, ...(loadDraft() ?? {}) } as typeof emptyDraft & { familyId?: string };
@@ -243,6 +246,9 @@ function applyLocale(): void {
   });
   const addr = $('addrInput') as HTMLInputElement | null;
   if (addr) addr.placeholder = t('address.search');
+  refreshWelcomeOffer(locale);
+  const promoValue = $('promoValue');
+  if (promoValue && promoTargetCents !== null) promoValue.textContent = formatOfferAmount(promoTargetCents, locale);
   render();
 }
 
@@ -1168,14 +1174,17 @@ async function loadPromotions(): Promise<void> {
   try {
     const p = await api.publicPromotions();
     if (p.maxAmountCents === null || p.maxAmountCents <= 0) return;
+    // Sign-up pop-up: same live offers, home page only, visitors not signed in.
+    scheduleWelcomeOffer({ promos: p, signedIn: ctx !== null, getLocale: () => locale });
     const card = $('promoCard');
     const value = $('promoValue');
     if (!card || !value) return;
     card.hidden = false;
     const target = p.maxAmountCents;
-    // Whole dollars at display size; cents only if the offer actually has them.
-    const show = (cents: number) =>
-      cents % 100 === 0 ? `$${Math.round(cents / 100)}` : formatMoney(cents, locale);
+    promoTargetCents = target;
+    // Whole dollars at display size, cents only if the offer has them, and the
+    // language's own order: "$20" in English, "20 $" in French.
+    const show = (cents: number) => formatOfferAmount(cents, locale);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       value.textContent = show(target);
       return;
