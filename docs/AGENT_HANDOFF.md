@@ -14,6 +14,14 @@
 
 **Next.** After merge and Deploy, open `/admin#cutover` in production and read the two booking rows; add cleaners with weekly hours if « open times » is not READY; set `BUSINESS_ORIGIN_LAT=45.5`-ish and `BUSINESS_ORIGIN_LNG=-73.6`-ish if the origin row is not READY.
 
+## 2026-12-12 — Claude (cloud session jolly-pascal): live check after PR #69
+
+Read-only on r2nette.ca (main `6754a73`, Deploy 47590771587 success): health and readiness OK; the Facebook webhook
+answers **503 INTEGRATION_NOT_CONFIGURED** (route live, waiting for the four `FACEBOOK_*` secrets); Stripe
+`configured:false` (no live keys); quotes show GST + QST before confirming; /privacy#facebook is live.
+Remaining, owner only: Stripe live keys + webhook secret; Facebook secrets and Meta steps in `docs/FACEBOOK_PAGE.md`;
+then a real Messenger message and a real paid booking to accept the flow end to end.
+
 ## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 
 La PR #71 est fusionnée. La [CI de main](https://github.com/takatakca/r2neet/actions/runs/47582453998) et le [déploiement VPS](https://github.com/takatakca/r2neet/actions/runs/47582620024) ont réussi sur `010e406`. Les sondes publiques ont renvoyé `alive` et `ready`, et le catalogue contenait 11 services. Le journal du VPS confirme une longitude positive pour un départ montréalais. Le correctif utilise la longitude ouest lorsque la latitude et la valeur absolue de la longitude correspondent à la région desservie. Le journal de déploiement continue d’indiquer le paramètre à corriger dans la configuration protégée.
