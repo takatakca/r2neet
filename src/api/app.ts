@@ -1471,7 +1471,7 @@ export function createApi(deps: ApiDeps) {
               serviceOptionId: lastBooking.serviceOptionId,
               serviceName: lastBooking.service.nameEn,
               serviceNameFr: lastBooking.service.nameFr,
-              requiredStaffCount: lastBooking.service.requiredStaffCount,
+              requiredStaffCount: effectiveStaffCount(lastBooking.service, rawServiceDetails?.extraCleaner === true),
               appointmentDurationMinutes:
                 lastBooking.service.appointmentDurationMinutes,
               productSupplyMode: lastBooking.service.productSupplyMode,
@@ -1769,7 +1769,17 @@ export function createApi(deps: ApiDeps) {
             (b) => !(b.kind === 'BOOKING' && b.bookingId === booking.id),
           );
 
-          const check = verifySlotStillOpen(service, newStart, staff, busy, now());
+          // Preserve the employees the client took (1 base, 2 with checkbox);
+          // legacy bookings keep their assigned crew size.
+          const details = booking.serviceDetails as { extraCleaner?: boolean } | null;
+          const crewService = {
+            ...service,
+            requiredStaffCount:
+              booking.staff.length > 0
+                ? booking.staff.length
+                : effectiveStaffCount(service, details?.extraCleaner === true),
+          };
+          const check = verifySlotStillOpen(crewService, newStart, staff, busy, now());
           if (!check.ok) {
             throw new ApiError(409, 'SLOT_UNAVAILABLE', 'That time is no longer free.');
           }
