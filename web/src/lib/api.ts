@@ -148,7 +148,9 @@ export interface Quote {
 }
 
 export interface SavedAddress {
-  id: string;
+  /** Null for a guest selection: nothing is saved without an account. */
+  id: string | null;
+  placeId?: string | null;
   label: string | null;
   formattedAddress: string;
   city: string;
@@ -272,7 +274,7 @@ export const api = {
     ),
 
   selectAddress: (placeId: string, sessionId: string, unit?: string) =>
-    call<{ address: SavedAddress; travel: { distanceKm: number; durationMinutes: number } }>(
+    call<{ address: SavedAddress; travel: { distanceKm: number; durationMinutes: number }; guest?: boolean }>(
       '/api/v1/address/select',
       { method: 'POST', body: JSON.stringify({ placeId, sessionId, unit }) },
     ),
@@ -286,6 +288,8 @@ export const api = {
     frequency: string;
     productSupplyOption?: string;
     addressId?: string;
+    /** Guest selection: the server derives distance from the place. */
+    placeId?: string;
     addOns?: { id: string; quantity: number }[];
   }) => call<{ quote: Quote }>('/api/v1/quotes', { method: 'POST', body: JSON.stringify(input) }),
 
@@ -392,6 +396,8 @@ export interface BookingDraft {
   frequency: string | null;
   addOns: Record<string, number>;
   addressId: string | null;
+  /** Guest-selected place, in memory only — never persisted to storage. */
+  addressPlaceId: string | null;
   addressSummary: string | null;
   slotStartAt: string | null;
   name: string;
@@ -411,6 +417,7 @@ export const emptyDraft: BookingDraft = {
   frequency: null,
   addOns: {},
   addressId: null,
+  addressPlaceId: null,
   addressSummary: null,
   slotStartAt: null,
   name: '',

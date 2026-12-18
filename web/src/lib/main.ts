@@ -665,7 +665,7 @@ function renderAddress(): void {
   const picked = $('addrPicked');
   if (!box || !search || !picked) return;
 
-  if (saved.length && !S.addressId) {
+  if (saved.length && !S.addressId && !S.addressPlaceId) {
     box.innerHTML =
       `<div class="eyebrow">${esc(t('address.saved'))}</div><div class="opts mb">` +
       saved
@@ -679,7 +679,7 @@ function renderAddress(): void {
       `</div><div class="eyebrow">${esc(t('address.elsewhere'))}</div>`;
   } else box.innerHTML = '';
 
-  if (S.addressId && S.addressSummary) {
+  if ((S.addressId || S.addressPlaceId) && S.addressSummary) {
     search.hidden = true;
     picked.hidden = false;
     picked.innerHTML = `<div class="found"><span class="ok">✓</span>
@@ -707,6 +707,7 @@ async function refreshQuote(): Promise<void> {
       frequency: S.frequency,
       productSupplyOption: S.productSupplyOption ?? undefined,
       addressId: S.addressId ?? undefined,
+      placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
       addOns: selectedAddOns(),
     });
     if (seq !== quoteSeq) return;
@@ -1261,7 +1262,7 @@ const STEP_GUARDS: Record<string, () => boolean> = {
     return !s || s.productSupplyMode === 'NOT_APPLICABLE' || !!S.productSupplyOption;
   },
   frequency: () => !!S.frequency,
-  address: () => !!S.addressId,
+  address: () => !!(S.addressId || S.addressPlaceId),
   slots: () => !!hold,
   details: () =>
     !!($('nm') as HTMLInputElement)?.value.trim() &&
@@ -1283,7 +1284,6 @@ async function goNext(): Promise<boolean> {
     toast(t('guard.' + S.step));
     return false;
   }
-  if (order[i + 1] === 'address' && !verified) { S.step = 'address'; saveDraft(S); location.assign('/login?returnTo=%2F%23book'); return false; }
   if (S.step === 'frequency' || S.step === 'address') await refreshQuote();
   if (S.step === 'details') {
     try {
@@ -1646,6 +1646,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     S.serviceOptionId = nextServiceId;
     S.productSupplyOption = null;
     S.addressId = null;
+    S.addressPlaceId = null;
     S.addressSummary = null;
     S.slotStartAt = null;
     hold = null;
@@ -1716,6 +1717,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     S.serviceOptionId = usual.serviceOptionId;
     S.frequency = usual.frequency;
     S.addressId = usual.addressId;
+    S.addressPlaceId = null;
     S.addressSummary = usual.addressSummary;
     S.productSupplyOption =
       S.productSupplyOption ?? 'CLIENT_SUPPLIED';
@@ -1837,6 +1839,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     )!;
 
     S.addressId = address.id;
+    S.addressPlaceId = null;
     S.addressSummary = address.formattedAddress;
 
     saveDraft(S);
@@ -1847,6 +1850,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
   'clear-address': () => {
     S.addressId = null;
+    S.addressPlaceId = null;
     S.addressSummary = null;
 
     saveDraft(S);
@@ -1870,6 +1874,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
       addrSession = null;
       S.addressId = result.address.id;
+      S.addressPlaceId = result.address.id ? null : (result.address.placeId ?? el.dataset.place!);
       S.addressSummary = result.address.formattedAddress;
 
       saveDraft(S);
@@ -1890,6 +1895,15 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   },
 
   'pick-slot': async (el) => {
+    if (!verified) {
+      // Guests can pick an address and see times; reserving a slot is
+      // where the account is required. Say so plainly, then sign in.
+      toast(t('error.UNAUTHORIZED'));
+      S.step = 'address';
+      saveDraft(S);
+      location.assign('/login?returnTo=%2F%23book');
+      return;
+    }
     S.slotStartAt = el.dataset.slot!;
 
     saveDraft(S);
@@ -2167,8 +2181,8 @@ function openBooking(): void {
   const sticky = $('sticky');
   if (sticky) dialog.append(sticky);
   if (!dialog.open) dialog.showModal();
-  if (!verified && ['address','slots','details','checkout','confirmation'].includes(S.step)) {
-    S.step = 'frequency'; render();
+  if (!verified && ['details','checkout','confirmation'].includes(S.step)) {
+    S.step = 'address'; render();
   }
 }
 async function loadPublicProfiles(): Promise<void> {
