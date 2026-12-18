@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-18 | Taktak | ops/roster-capacity-seed → PR | active | Owner decision 17:20: discretionary booking capacity Femme de ménage 1/2 (internal names only, no customer-facing cleaner-count choice), 7 days 08:00-17:00 America/Toronto, idempotent roster:seed + Server admin seed-roster task; no tariff/service change | PR CI green → merge → deploy → run seed-roster → live availability proof
+
 - 2026-12-18 | Taktak | feat/ux-compacte-popup-traducteur-paiement → PR | active | Matt 16:39: compact collapsible booking sections (chevron reopen), product images, email signup popup -15% first booking (non-stacking, real quote code), FR/EN translator inside booking, Stripe/Interac payment options presented honestly (Stripe not configured live; Quebec card surcharge prohibited per OPC, no fee added) | PR CI green → merge → deploy → live API + parent browser proof
 
 - 2026-12-18 | Taktak | feat/continuous-booking-flow → PR | active | Continuous one-page booking flow (Matt request): unlocked sections stacked on one page, completed visible/editable with check, auto-unroll on size/product/address picks, smooth scroll to section, no Back button, sticky price/Continue unchanged, same visual style | PR CI green → merge → deploy → live guest retest 6280 Somerled one-page
