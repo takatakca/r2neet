@@ -95,6 +95,13 @@ const en: Dict = {
   'service.quote': 'Quote',
   'service.quoteNote': "We price window cleaning after we see the job — never $0.",
   'service.perVisit': 'per visit',
+  'extra.question': 'Would you like a second employee?',
+  'extra.rate': '+{rate}/hour',
+  'extra.total': '+{amount} for {h} hours',
+  'extra.yes': 'Yes',
+  'extra.no': 'No',
+  'extra.line': 'Second employee — {h} h',
+  'extra.summary': '2nd employee',
 
   'otp.title': "Let's get your cleaning ready.",
   'otp.sub':
@@ -505,6 +512,13 @@ const fr: Dict = {
   'service.quote': 'Sur devis',
   'service.quoteNote': 'Le lavage de vitres est estimé après évaluation — jamais 0 $.',
   'service.perVisit': 'par visite',
+  'extra.question': 'Désirez-vous un deuxième employé?',
+  'extra.rate': '+{rate}/heure',
+  'extra.total': '+{amount} pour {h} heures',
+  'extra.yes': 'Oui',
+  'extra.no': 'Non',
+  'extra.line': 'Deuxième employé — {h} h',
+  'extra.summary': '2e employé',
 
   'otp.title': 'Préparons votre ménage.',
   'otp.sub':

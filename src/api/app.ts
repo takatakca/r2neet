@@ -17,7 +17,7 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 
-import { createQuote } from '../engine/quote.js';
+import { createQuote, effectiveStaffCount } from '../engine/quote.js';
 import { GUEST } from '../engine/discounts.js';
 import { SERVICES, ADD_ONS, PRODUCT_OPTIONS } from '../data/catalogue.js';
 import { CleaningFrequency, ProductSupplyType } from '../domain/types.js';
@@ -118,6 +118,19 @@ const PRIVACY_VERSION = '2026-09-16';
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const GOOGLE_OAUTH_TTL_MS = 60 * 60 * 1000;
 const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+
+/** Service with the crew this booking actually consumes (base 1, +extra = 2). */
+function withEffectiveCrew<T extends { categoryId: string; requiredStaffCount: number; appointmentDurationMinutes: number | null; labourMinutes: number | null }>(
+  service: T,
+  extraCleaner: boolean,
+): T {
+  const staff = effectiveStaffCount(service, extraCleaner);
+  return {
+    ...service,
+    requiredStaffCount: staff,
+    labourMinutes: (service.appointmentDurationMinutes ?? 0) * staff,
+  };
+}
 
 export class ApiError extends Error {
   constructor(
@@ -298,6 +311,8 @@ const quoteSchema = z
     placeId: z.string().min(1).max(512).optional(),
     /** Discount code presented by the customer (e.g. email-signup BIENVENUE15). */
     promotionCode: z.string().trim().max(64).optional(),
+    /** Optional second employee: Basic +$35/h, Deep +$45/h, max 2 total. */
+    extraCleaner: z.boolean().optional(),
     distanceKm: z.number().min(0).max(500).optional(),
     // Deliberately permissive: clients may send these, and we ignore them.
     // Rejecting outright would break naive clients for no security benefit,
@@ -2086,6 +2101,7 @@ export function createApi(deps: ApiDeps) {
             ProductSupplyType | undefined,
           transport: { distanceKm },
           addOns: input.addOns,
+          extraCleaner: input.extraCleaner === true,
           promotionCode: input.promotionCode ?? null,
           eligibility: GUEST,
         });
@@ -2120,6 +2136,7 @@ export function createApi(deps: ApiDeps) {
             placeId: input.placeId ?? null,
             distanceKm,
             addOns: input.addOns ?? [],
+            extraCleaner: input.extraCleaner === true,
             promotionCode: input.promotionCode ?? null,
           } as never,
           firstVisit: (quote.firstVisit ?? null) as never,
@@ -2195,7 +2212,7 @@ export function createApi(deps: ApiDeps) {
       let slots;
       try {
         slots = findAvailableSlots({
-          service,
+          service: withEffectiveCrew(service, req.query.extraCleaner === '1'),
           dateKey: date,
           staff,
           busy,
@@ -2269,8 +2286,10 @@ export function createApi(deps: ApiDeps) {
       if (!service)
         throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown service.');
 
+      const quoteExtra =
+        (quote.requestSnapshot as { extraCleaner?: boolean } | null)?.extraCleaner === true;
       const hold = await bookings.holdSlot({
-        service,
+        service: withEffectiveCrew(service, quoteExtra),
         startUtc: new Date(input.startAt),
         customerId,
       });
@@ -2373,6 +2392,14 @@ export function createApi(deps: ApiDeps) {
         throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown address.');
       }
 
+      const quoteRow = await prisma.quote.findUnique({
+        where: { id: input.quoteId },
+        select: { requestSnapshot: true },
+      });
+      const extraCleaner =
+        (quoteRow?.requestSnapshot as { extraCleaner?: boolean } | null)?.extraCleaner === true;
+      const effectiveService = withEffectiveCrew(service, extraCleaner);
+
       let booking;
       try {
         booking = await bookings.confirmBooking({
@@ -2380,10 +2407,11 @@ export function createApi(deps: ApiDeps) {
           quoteId: input.quoteId,
           customerId, // from session, never from body
           addressId: input.addressId,
-          service,
+          service: effectiveService,
           serviceDetails: {
             ...(input.serviceDetails ?? {}),
             paymentChoice: input.paymentChoice ?? 'card',
+            extraCleaner,
           },
         });
       } catch (e) {
@@ -2406,7 +2434,7 @@ export function createApi(deps: ApiDeps) {
           bookingId: booking.id,
           vars: {
             bookingNumber: booking.bookingNumber,
-            service: `${service.name.fr} — ${hours} h (équipe interne prévue : ${service.requiredStaffCount})`,
+            service: `${service.name.fr} — ${hours} h (équipe interne prévue : ${effectiveService.requiredStaffCount}${extraCleaner ? ', 2e employé pris par le client' : ''})`,
             when: new Intl.DateTimeFormat('fr-CA', {
               timeZone: 'America/Toronto',
               dateStyle: 'full',

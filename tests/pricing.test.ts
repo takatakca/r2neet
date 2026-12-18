@@ -140,6 +140,8 @@ describe('TEST 8 — One transport fee for a two-cleaner job', () => {
       serviceOptionId: 'svc_basic_2x2',
       frequency: CleaningFrequency.ONE_TIME,
       productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      // Two-employee job under the 2026-12-18 model: base + checkbox.
+      extraCleaner: true,
     });
     expect(q.requiredStaffCount).toBe(2);
     expect(line(q, QuoteLineType.TRANSPORT)!.subtotalCents).toBe(2500);
@@ -791,5 +793,56 @@ describe('Email signup -15% (BIENVENUE15, owner request 2026-12-18)', () => {
     });
     expect(q.firstVisit.appliedDiscount?.amountCents).toBe(2750);
     expect(q.firstVisit.discountedServiceCents).toBe(8250);
+  });
+});
+
+describe('Second employee checkbox (Matt 2026-12-18 18:02/18:03)', () => {
+  const basic = (serviceOptionId: string, extraCleaner?: boolean) =>
+    createQuote({
+      serviceOptionId,
+      frequency: CleaningFrequency.ONE_TIME,
+      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      transport: { distanceKm: 0 },
+      extraCleaner,
+    });
+  it('base consumes 1 employee, no extra line when unchecked', () => {
+    const q = basic('svc_basic_2x4');
+    expect(q.requiredStaffCount).toBe(1);
+    expect(q.lines.find((l) => l.code === 'extra-cleaner')).toBeUndefined();
+    expect(q.snapshot.extraCleaner).toBeNull();
+  });
+  it('Basic second employee: +$35/h (3 h +$105, 4 h +$140), crew 2 max', () => {
+    const q3 = basic(BASIC_1x3, true);
+    expect(q3.requiredStaffCount).toBe(2);
+    expect(q3.lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(10500);
+    const q4 = basic('svc_basic_2x4', true);
+    expect(q4.lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(14000);
+    expect(q4.snapshot.extraCleaner).toEqual({ hours: 4, rateCentsPerHour: 3500, amountCents: 14000 });
+  });
+  it('Deep second employee: +$45/h (3 h +$135, 4 h +$180)', () => {
+    expect(basic(DEEP_1x3, true).lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(13500);
+    expect(basic('svc_deep_2x4', true).lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(18000);
+  });
+  it('base prices unchanged and promos stay on the base only', () => {
+    const q = createQuote({
+      serviceOptionId: BASIC_1x3,
+      frequency: CleaningFrequency.ONE_TIME,
+      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      transport: { distanceKm: 0 },
+      extraCleaner: true,
+      promotionCode: 'BIENVENUE15',
+    });
+    expect(q.firstVisit.baseServiceCents).toBe(11000);
+    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1650);
+  });
+  it('rejected outside Basic/Deep', () => {
+    expect(() =>
+      createQuote({
+        serviceOptionId: 'svc_carpet',
+        frequency: CleaningFrequency.ONE_TIME,
+        transport: { distanceKm: 0 },
+        extraCleaner: true,
+      }),
+    ).toThrow();
   });
 });
