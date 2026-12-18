@@ -88,7 +88,7 @@ const en: Dict = {
 
   'service.title': 'What kind of cleaning?',
   'service.sub': 'Basic keeps a home maintained. Deep goes after what builds up.',
-  'service.crew': 'Choose crew and time',
+  'service.crew': 'Choose your duration',
   'service.cleaner': 'cleaner',
   'service.cleaners': 'cleaners',
   'service.hours': 'hours',
@@ -498,7 +498,7 @@ const fr: Dict = {
 
   'service.title': 'Quel type de ménage?',
   'service.sub': 'Le ménage de base entretient. Le grand ménage attaque ce qui s\'accumule.',
-  'service.crew': "Choisissez l'équipe et la durée",
+  'service.crew': "Choisissez la durée",
   'service.cleaner': 'personne',
   'service.cleaners': 'personnes',
   'service.hours': 'heures',
