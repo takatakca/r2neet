@@ -1337,3 +1337,19 @@ model FacebookServiceRequest {
   @@index([replyStatus, receivedAt])
   @@index([detailStatus, detailNextAttemptAt])
 }
+
+/// Email-signup lead from the -15% welcome popup (owner request 2026-12-18).
+/// Capture only: no marketing email is sent by this table or its endpoint.
+/// Consent is explicit (checkbox) and timestamped for CASL/Loi 25 records.
+model EmailLead {
+  id          String   @id @default(uuid())
+  email       String   @unique
+  locale      String   @default("fr")
+  source      String   @default("POPUP_15")
+  consentAt   DateTime
+  promoCode   String   @default("BIENVENUE15")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([createdAt])
+}

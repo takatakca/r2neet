@@ -76,6 +76,14 @@ let selectedDay: string | null = null;
 let quoteSeq = 0;
 let reviews: { averageRating: number | null; reviewCount: number } | null = null;
 let bookingResult: Booking | null = null;
+/** Completed sections the customer manually reopened with the chevron. */
+const expandedSections = new Set<string>();
+/** Payment preference chosen at checkout: card (Stripe) or Interac e-Transfer. */
+let paymentChoice: 'card' | 'interac' = 'card';
+const PROMO15_KEY = 'r2n_promo15';
+function promo15Code(): string | null {
+  try { return localStorage.getItem(PROMO15_KEY + '_code'); } catch { return null; }
+}
 
 const STEPS = [
   'service',
@@ -238,7 +246,7 @@ function applyLocale(): void {
     const value = t(key);
     if (value !== key) el.placeholder = value;
   });
-  document.querySelectorAll<HTMLElement>('.lang button').forEach((b) => {
+  document.querySelectorAll<HTMLElement>('[data-action="set-locale"]').forEach((b) => {
     b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.locale === locale));
   });
   const addr = $('addrInput') as HTMLInputElement | null;
@@ -559,9 +567,14 @@ function renderProducts(): void {
     const price = option.amountCents === 0
       ? t('products.free')
       : `+${formatMoney(option.amountCents, locale)} <small>${esc(t('products.plusTax'))}</small>`;
+    const img = clientSupplied
+      ? '/assets/hero.jpg'
+      : option.type === 'R2NETTE_DEEP'
+        ? '/assets/services/deep.jpg'
+        : '/assets/services/basic.jpg';
     return `<button type="button" class="kit" data-action="pick-product" data-product="${esc(option.type)}"
       aria-pressed="${S.productSupplyOption === option.type}">
-      <span class="kit-art ${clientSupplied ? 'own' : 'r2'}"></span>
+      <img class="kit-img" src="${img}" alt="" loading="lazy" decoding="async">
       <span class="kit-b"><span class="kit-t">${esc(title)}</span>
       <span class="kit-d">${esc(detail)}</span>
       <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span></span></button>`;
@@ -709,6 +722,7 @@ async function refreshQuote(): Promise<void> {
       addressId: S.addressId ?? undefined,
       placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
       addOns: selectedAddOns(),
+      promotionCode: promo15Code() ?? undefined,
     });
     if (seq !== quoteSeq) return;
     quote = res.quote;
@@ -940,6 +954,22 @@ function setConfirmDisabled(disabled: boolean): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>('#confirmBtn, #sticky [data-action="confirm"]')) button.disabled = disabled;
 }
 
+
+/** Card (Stripe) vs Interac e-Transfer, presented before confirming. */
+function paymentOptionsHtml(): string {
+  const opt = (id: 'card' | 'interac', title: string, note: string) => `
+    <button type="button" class="pay-opt" data-action="pick-payment" data-payment="${id}"
+      aria-pressed="${paymentChoice === id}">
+      <span class="chk">${TICK}</span>
+      <span class="opt-b"><span class="opt-t">${esc(title)}</span>
+      <span class="opt-d">${esc(note)}</span></span>
+    </button>`;
+  return `<div class="pay-opts"><div class="eyebrow">${esc(t('pay.title'))}</div>
+    ${opt('card', t('pay.card'), t('pay.cardNote'))}
+    ${opt('interac', t('pay.interac'), t('pay.interacNote'))}
+  </div>`;
+}
+
 async function renderCheckout(): Promise<void> {
   const area = $('payArea');
   const btn = $('confirmBtn') as HTMLButtonElement | null;
@@ -962,19 +992,21 @@ async function renderCheckout(): Promise<void> {
 
   if (mode === 'NONE') {
     setConfirmDisabled(false);
-    area.innerHTML = `<div class="checkout-total"><span>${esc(locale === 'fr' ? 'Total, taxes incluses' : 'Total, including tax')}</span><b>${formatMoney(paymentCfg.bookingTotalCents ?? quote?.grandTotalCents ?? 0, locale)}</b></div><div class="due-hero"><div class="due-amt">${formatMoney(0, locale)}</div>
+    area.innerHTML = paymentOptionsHtml() + `<div class="checkout-total"><span>${esc(locale === 'fr' ? 'Total, taxes incluses' : 'Total, including tax')}</span><b>${formatMoney(paymentCfg.bookingTotalCents ?? quote?.grandTotalCents ?? 0, locale)}</b></div><div class="due-hero"><div class="due-amt">${formatMoney(0, locale)}</div>
       <div class="due-lbl">${esc(t('checkout.dueToday'))}</div>
       <p>${esc(t('checkout.payLaterNote'))}</p></div>`;
     return;
   }
   if (mode === 'NOT_CONFIGURED') {
-    area.innerHTML = `<div class="note">${esc(t('checkout.notConfigured'))}
+    // Card payment is not configured yet: say so plainly, but an Interac
+    // e-Transfer booking can still be confirmed as awaiting transfer.
+    area.innerHTML = paymentOptionsHtml() + `<div class="note">${esc(t('checkout.notConfigured'))}
       <button class="link" data-action="open-help">${esc(t('concierge.callMe'))}</button></div>`;
-    setConfirmDisabled(true);
+    setConfirmDisabled(paymentChoice !== 'interac');
     return;
   }
   setConfirmDisabled(false);
-  area.textContent = locale === 'fr' ? 'Après validation de cette réservation, vous accéderez au paiement sécurisé. Montant exigé : ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale) : 'After confirming this booking, continue to secure payment. Due now: ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale);
+  area.innerHTML = paymentOptionsHtml() + `<p class="sub">` + esc(locale === 'fr' ? 'Après validation de cette réservation, vous accéderez au paiement sécurisé. Montant exigé : ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale) : 'After confirming this booking, continue to secure payment. Due now: ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale)) + `</p>`;
 }
 
 async function submitBooking(): Promise<void> {
@@ -1006,7 +1038,7 @@ async function submitBooking(): Promise<void> {
     clearDraft();
     bookingResult = res.booking;
     const cfg = await api.paymentConfig(res.booking.id) as PaymentConfig;
-    if (checkoutMode(cfg) !== 'NONE') { location.assign('/payment?booking=' + encodeURIComponent(res.booking.id)); return; }
+    if (paymentChoice !== 'interac' && checkoutMode(cfg) !== 'NONE') { location.assign('/payment?booking=' + encodeURIComponent(res.booking.id)); return; }
     renderConfirmation(res.booking);
     goTo('confirmation');
     burst();
@@ -1050,6 +1082,7 @@ function renderConfirmation(b: Booking): void {
         <p>${esc(t('confirm.sub'))}</p>
         <div class="cnum">${esc(b.bookingNumber)}</div></div>
       ${rows.map(([k, v]) => `<div class="crow"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
+      ${paymentChoice === 'interac' && !paid ? `<div class="note" style="margin-top:14px"><strong>${esc(t('pay.interac'))} — ${formatMoney(b.grandTotalCents, locale)}</strong><br>${esc(t('pay.interacAfter'))} <b>${esc(b.bookingNumber)}</b></div>` : ''}
     </div>
     <div class="conf-actions">
       <button class="btn btn-ghost" data-action="download-ics">${esc(t('confirm.calendar'))}</button>
@@ -1226,6 +1259,60 @@ async function loadReviews(): Promise<void> {
     }
   } catch {
     /* reviews are never allowed to block booking */
+  }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* email signup popup: -15% first booking, once, never blocking        */
+/* ------------------------------------------------------------------ */
+
+function maybeShowPromo15(): void {
+  try {
+    if (localStorage.getItem(PROMO15_KEY + '_done')) return;
+  } catch { return; }
+  if (ctx?.customer) return; // known customer: no popup
+  if (promo15Code()) return;
+  const dlg = $('promo15') as HTMLDialogElement | null;
+  if (!dlg || dlg.open) return;
+  const bookingDialog = $('bookingDialog') as HTMLDialogElement | null;
+  if (bookingDialog?.open) return; // never interrupt an open booking
+  dlg.showModal();
+}
+
+function closePromo15(done: boolean): void {
+  const dlg = $('promo15') as HTMLDialogElement | null;
+  if (dlg?.open) dlg.close();
+  if (done) {
+    try { localStorage.setItem(PROMO15_KEY + '_done', '1'); } catch { /* ignore */ }
+  }
+}
+
+async function submitPromo15(): Promise<void> {
+  const input = $('promo15Email') as HTMLInputElement | null;
+  const consent = $('promo15Consent') as HTMLInputElement | null;
+  const err = $('promo15Err');
+  const email = input?.value.trim() ?? '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !consent?.checked) {
+    if (err) { err.textContent = t('promo15.error'); err.hidden = false; }
+    return;
+  }
+  try {
+    const res = await api.emailSignup(email, locale);
+    try {
+      localStorage.setItem(PROMO15_KEY + '_code', res.promoCode);
+      localStorage.setItem(PROMO15_KEY + '_done', '1');
+    } catch { /* ignore */ }
+    if (!S.email) S.email = email;
+    closePromo15(true);
+    toast(t('promo15.applied'), 'save');
+    await refreshQuote();
+    render();
+  } catch (e) {
+    if (err) {
+      err.textContent = translateError(locale, e instanceof ApiError ? e.code : undefined);
+      err.hidden = false;
+    }
   }
 }
 
@@ -1531,6 +1618,71 @@ function renderBookingJourney(): void {
   }
 }
 
+
+/** One-line summary of what was chosen in a section (collapsed header). */
+function sectionSummary(step: string): string {
+  const s = svc();
+  switch (step) {
+    case 'service':
+      return s ? (s.name[locale] ?? s.name.en) : '';
+    case 'property':
+      return [S.propertyType ? t('property.' + S.propertyType) : '', S.propertySize ?? '']
+        .filter(Boolean)
+        .join(' · ');
+    case 'products':
+      return S.productSupplyOption
+        ? t(S.productSupplyOption === 'CLIENT_SUPPLIED' ? 'products.client' : 'products.r2nette')
+        : '';
+    case 'frequency': {
+      const extras = selectedAddOns().reduce((n, a) => n + a.quantity, 0);
+      return [S.frequency ? t('frequency.' + S.frequency) : '', extras ? `+${extras}` : '']
+        .filter(Boolean)
+        .join(' · ');
+    }
+    case 'address':
+      return S.addressSummary ?? '';
+    case 'slots':
+      return S.slotStartAt ? `${formatSlotDate(S.slotStartAt, locale)} · ${formatSlotTime(S.slotStartAt, locale)}` : '';
+    case 'details':
+      return [S.name, S.email].filter(Boolean).join(' · ');
+    default:
+      return '';
+  }
+}
+
+/**
+ * Compact flow (Matt 2026-12-18): a completed section shrinks to one
+ * summary line with a check and a small chevron to reopen it. The current
+ * section stays open; reopening never loses a selection.
+ */
+function renderSectionSummaries(order: string[], currentIdx: number): void {
+  document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
+    const step = el.dataset.step ?? '';
+    const idx = order.indexOf(step);
+    const done = idx >= 0 && idx < currentIdx;
+    const collapsed = done && !expandedSections.has(step);
+    el.classList.toggle('collapsed', collapsed);
+    let bar = el.querySelector<HTMLElement>(':scope > .step-summary');
+    if (!done) {
+      bar?.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'step-summary';
+      el.prepend(bar);
+    }
+    const title = t('phase.' + step);
+    const summary = sectionSummary(step);
+    bar.innerHTML = `<span class="step-summary-check" aria-hidden="true">✓</span>
+      <span class="step-summary-text"><strong>${esc(title)}</strong>${summary ? ` <span>${esc(summary)}</span>` : ''}</span>
+      <button type="button" class="step-chevron" data-action="toggle-section" data-step="${esc(step)}"
+        aria-expanded="${!collapsed}" aria-label="${esc(collapsed ? t('section.edit') : t('section.collapse'))} — ${esc(title)}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+      </button>`;
+  });
+}
+
 function render(): void {
   renderBookingJourney();
   renderLiveBookingSummary();
@@ -1554,6 +1706,7 @@ function render(): void {
     el.classList.toggle('current', step === S.step);
     el.classList.toggle('done', shown.has(step) && order.indexOf(step) < currentIdx);
   });
+  renderSectionSummaries(order, currentIdx);
 
   const stickyNext = document.querySelector<HTMLButtonElement>('#sticky .btn-primary');
   if (stickyNext) {
@@ -1717,6 +1870,21 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   openBooking();
   goTo('property');
 },
+
+  'promo15-submit': () => { void submitPromo15(); },
+  'promo15-close': () => { closePromo15(true); },
+
+  'pick-payment': (el) => {
+    paymentChoice = el.dataset.payment === 'interac' ? 'interac' : 'card';
+    if (S.step === 'checkout') void renderCheckout();
+  },
+
+  'toggle-section': (el) => {
+    const step = el.dataset.step!;
+    if (expandedSections.has(step)) expandedSections.delete(step);
+    else expandedSections.add(step);
+    render();
+  },
 
   'close-sheet': () => {
     closeSheet();
@@ -2199,6 +2367,7 @@ export async function boot(): Promise<void> {
   // Non-essential: never blocks first paint.
   void loadPromotions();
   void loadReviews();
+  setTimeout(maybeShowPromo15, 6000);
   void loadPublicProfiles();
   if (location.hash === '#book') openBooking();
 }

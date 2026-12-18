@@ -764,3 +764,32 @@ describe('Guard — discount resolution is pure', () => {
     expect(eligibility.familyRedemptions).toEqual({});
   });
 });
+
+describe('Email signup -15% (BIENVENUE15, owner request 2026-12-18)', () => {
+  const base = {
+    serviceOptionId: BASIC_1x3,
+    frequency: CleaningFrequency.ONE_TIME,
+    productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+    transport: { distanceKm: 0 },
+  };
+  it('does not apply without the code', () => {
+    const q = createQuote({ ...base });
+    expect(q.firstVisit.appliedDiscount?.source).not.toBe('BIENVENUE15');
+  });
+  it('applies 15% of the base service when the code is presented, best single discount', () => {
+    const q = createQuote({ ...base, promotionCode: 'BIENVENUE15' });
+    // 15% of $110 = $16.50, beating the $15 new-customer fixed offer; never both.
+    expect(q.firstVisit.appliedDiscount?.source).toBe('BIENVENUE15');
+    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1650);
+    expect(q.firstVisit.discountedServiceCents).toBe(11000 - 1650);
+  });
+  it('never stacks with the weekly frequency discount (25% wins alone)', () => {
+    const q = createQuote({
+      ...base,
+      frequency: CleaningFrequency.WEEKLY,
+      promotionCode: 'BIENVENUE15',
+    });
+    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(2750);
+    expect(q.firstVisit.discountedServiceCents).toBe(8250);
+  });
+});

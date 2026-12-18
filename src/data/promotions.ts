@@ -1,4 +1,4 @@
-import { dollars } from '../domain/money.js';
+import { dollars, percent } from '../domain/money.js';
 import { PromotionFamily, PromotionType, type Promotion } from '../domain/types.js';
 
 /**
@@ -42,6 +42,29 @@ export const PROMOTIONS: Promotion[] = [
     active: true,
     ownerReviewRequired: false,
     description: '$20 off the first eligible Deep cleaning.',
+  },
+  {
+    // Email-signup welcome offer (owner request 2026-12-18): -15% on the
+    // first booking, only when the signup code is presented. Never stacks:
+    // BEST_SINGLE_DISCOUNT keeps the single largest discount (frequency,
+    // new-customer fixed amount, or this one).
+    id: 'promo_email_signup_15',
+    code: 'BIENVENUE15',
+    name: { en: 'Email signup — 15% off first booking', fr: 'Inscription courriel — 15 % sur la première réservation' },
+    type: PromotionType.PERCENT,
+    amountCents: null,
+    rate: percent(15),
+    family: PromotionFamily.EMAIL_SIGNUP,
+    lifetimeMaxUsagePerCustomer: 1,
+    firstBookingOnly: true,
+    eligibleCategoryIds: null,
+    eligibleServiceIds: null,
+    minimumSpendCents: null,
+    stackable: false,
+    requiresCode: true,
+    active: true,
+    ownerReviewRequired: false,
+    description: '15% off the base cleaning on the first booking for email subscribers presenting code BIENVENUE15. Does not stack with other discounts.',
   },
   {
     id: 'promo_legacy_vip',

@@ -47,8 +47,12 @@ function promotionEligible(
   promo: Promotion,
   service: ServiceOption,
   eligibility: CustomerEligibility,
+  couponCode?: string | null,
 ): { eligible: boolean; reason: string } {
   if (!promo.active) return { eligible: false, reason: 'promotion is inactive' };
+  if (promo.requiresCode && couponCode?.trim().toUpperCase() !== promo.code) {
+    return { eligible: false, reason: 'promotion code not presented' };
+  }
   if (promo.ownerReviewRequired) return { eligible: false, reason: 'awaiting owner review' };
 
   if (promo.eligibleCategoryIds && !promo.eligibleCategoryIds.includes(service.categoryId)) {
@@ -132,7 +136,7 @@ export function resolveDiscount(params: {
       });
       continue;
     }
-    const { eligible, reason } = promotionEligible(promo, service, eligibility);
+    const { eligible, reason } = promotionEligible(promo, service, eligibility, params.couponCode);
     candidates.push({
       source: promo.code,
       label: promo.name.en,
