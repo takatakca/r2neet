@@ -105,6 +105,12 @@ case "$TASK" in
          npm run --silent staff:create -- --email '${OWNER_EMAIL}' --name '${OWNER_NAME}' --role OWNER"
     echo "Sign in at /admin with ${OWNER_EMAIL} and the password you saved as OWNER_INITIAL_PASSWORD, then change it and turn on two-step verification."
     ;;
+  seed-roster)
+    # Owner decision 2026-12-18: discretionary capacity, internal names
+    # "Femme de ménage 1/2", 7 days 08:00-17:00. Idempotent data seed only;
+    # no tariff or service change. Output names counts only, no customer data.
+    ssh_remote "cd /opt/r2nette && ${as_app} bash scripts/deploy/compose.sh exec -T web npm run --silent roster:seed"
+    ;;
   # Conservative reclaim for a full shared Coolify disk. Only things that any
   # app can rebuild or that nobody reads back: Docker build cache, dangling
   # (untagged) image layers, stopped one-off containers, container log files
