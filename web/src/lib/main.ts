@@ -348,14 +348,56 @@ function renderFamilies(): void {
   renderServiceOptions();
 }
 
+
+/**
+ * Client-facing service label (Matt 2026-12-18 17:21): the customer never
+ * chooses how many cleaners come — that is R2NETTE's dispatch decision.
+ * Basic/Deep are shown by duration only, simply "Femme de ménage" /
+ * "Cleaning", at the prices already in the catalogue.
+ */
+function serviceDisplayName(s: ServiceOption): string {
+  const hrs = s.appointmentDurationMinutes ? s.appointmentDurationMinutes / 60 : null;
+  if (s.categoryId === 'cat_basic' || s.categoryId === 'cat_deep') {
+    const base =
+      locale === 'fr'
+        ? s.categoryId === 'cat_deep'
+          ? 'Grand ménage'
+          : 'Femme de ménage'
+        : s.categoryId === 'cat_deep'
+          ? 'Deep cleaning'
+          : 'Cleaning';
+    return hrs ? `${base} — ${hrs} ${t('service.hours')}` : base;
+  }
+  return s.name[locale] ?? s.name.en;
+}
+
+/**
+ * One client option per duration. Where a duration existed at two crew
+ * sizes (3 h: 1 cleaner $110 / 2 cleaners $200 Basic), the client sees the
+ * duration once at the existing 1-cleaner price; dispatch decides crew.
+ * 2 h and 4 h keep their existing catalogue prices unchanged.
+ */
+function clientServiceOptions(familyId: string): ServiceOption[] {
+  const list = services.filter((x) => x.categoryId === familyId);
+  if (familyId !== 'cat_basic' && familyId !== 'cat_deep') return list;
+  const byDuration = new Map<number, ServiceOption>();
+  for (const opt of list) {
+    const dur = opt.appointmentDurationMinutes ?? 0;
+    const kept = byDuration.get(dur);
+    if (!kept || opt.requiredStaffCount < kept.requiredStaffCount) byDuration.set(dur, opt);
+  }
+  return [...byDuration.values()].sort(
+    (a, b) => (a.appointmentDurationMinutes ?? 0) - (b.appointmentDurationMinutes ?? 0),
+  );
+}
+
 function serviceOptionsHtml(familyId: string): string {
-  const list = services.filter((s) => s.categoryId === familyId);
+  const list = clientServiceOptions(familyId);
   return (
     `<div class="eyebrow">${esc(t('service.crew'))}</div><div class="opts">` +
     list
       .map((s) => {
         const hrs = s.appointmentDurationMinutes ? s.appointmentDurationMinutes / 60 : null;
-        const crew = `${s.requiredStaffCount} ${s.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')}`;
         const price =
           s.pricingMode === 'QUOTE_REQUIRED'
             ? `<span class="amt sm">${esc(t('service.quote'))}</span>`
@@ -363,8 +405,7 @@ function serviceOptionsHtml(familyId: string): string {
         return `<button type="button" class="opt" data-action="pick-service" data-service="${s.id}"
           aria-pressed="${S.serviceOptionId === s.id}">
           <span class="chk">${TICK}</span>
-          <span class="opt-b"><span class="opt-t">${esc(s.name[locale] ?? s.name.en)}</span>
-          <span class="service-choice-meta"><span>${esc(crew)}</span>${hrs ? `<span>${esc(`${hrs} ${t('service.hours')}`)}</span>` : ''}</span></span>
+          <span class="opt-b"><span class="opt-t">${esc(serviceDisplayName(s))}</span></span>
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
@@ -442,7 +483,7 @@ function renderWelcome(): void {
       <div class="usual">
         <div class="eyebrow light">${esc(t('usual.title'))}</div>
         <div class="usual-svc">${esc(u.serviceName)}</div>
-        <div class="usual-meta">${u.requiredStaffCount} ${u.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')} · ${esc(t('frequency.' + u.frequency))}</div>
+        <div class="usual-meta">${esc(t('frequency.' + u.frequency))}</div>
         <div class="usual-addr">${esc(u.addressSummary ?? '')}</div>
         <button class="btn btn-primary full" data-action="use-usual">${esc(t('usual.cta'))}</button>
         <button class="link light" data-action="goto" data-step="property">${esc(t('usual.change'))}</button>
@@ -749,7 +790,7 @@ function renderLedger(): void {
     // Lines cascade in rather than appearing as a block.
     h += `<div class="ln${save ? ' save' : ''}${l.subtotalCents === 0 ? ' mut' : ''}"
       style="animation-delay:${row++ * 45}ms">
-      <span class="l">${esc(l.description)}</span>
+      <span class="l">${esc(l.type === 'SERVICE' && svc() ? serviceDisplayName(svc()!) : l.description)}</span>
       <span class="v">${formatMoney(l.subtotalCents, locale)}</span></div>`;
   }
   h += `<div class="ln rule mut"><span class="l">${esc(t('ledger.subtotal'))}</span>
@@ -1031,6 +1072,7 @@ async function submitBooking(): Promise<void> {
         quoteId: quote!.id,
         addressId: S.addressId!,
         serviceDetails: bookingServiceDetails(),
+        paymentChoice,
       },
       `booking:${hold.id}`,
     );
@@ -1072,7 +1114,6 @@ function renderConfirmation(b: Booking): void {
     [t('confirm.time'), `${formatSlotTime(b.startAt, locale)} – ${formatSlotTime(b.endAt, locale)}`],
     [t('confirm.address'), S.addressSummary ?? ''],
     ...(propertyLabel ? [[t('confirm.property'), propertyLabel] as [string, string]] : []),
-    [t('confirm.crew'), String(b.crewSize)],
     [t('confirm.total'), formatMoney(b.grandTotalCents, locale)],
     [t('confirm.payment'), paid ? t('confirm.paid') : t('confirm.payLater')],
   ];
@@ -1444,8 +1485,7 @@ function renderLiveBookingSummary(): void {
   if (service) {
     rows.push({
       icon: '01',
-      title: service.name[locale] ?? service.name.en,
-      detail: `${service.requiredStaffCount} ${service.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')}`,
+      title: serviceDisplayName(service),
       step: 'service',
     });
   }
@@ -1624,7 +1664,7 @@ function sectionSummary(step: string): string {
   const s = svc();
   switch (step) {
     case 'service':
-      return s ? (s.name[locale] ?? s.name.en) : '';
+      return s ? serviceDisplayName(s) : '';
     case 'property':
       return [S.propertyType ? t('property.' + S.propertyType) : '', S.propertySize ?? '']
         .filter(Boolean)
