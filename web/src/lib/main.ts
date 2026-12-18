@@ -391,6 +391,25 @@ function clientServiceOptions(familyId: string): ServiceOption[] {
   );
 }
 
+/**
+ * Small second-employee checkbox (Matt 2026-12-18 18:03): not a big tile.
+ * Appears once a duration is chosen. Basic +$35/h, Deep +$45/h, max 2 total.
+ */
+function extraCleanerHtml(familyId: string): string {
+  if (familyId !== 'cat_basic' && familyId !== 'cat_deep') return '';
+  const sel = svc();
+  if (!sel || sel.categoryId !== familyId) return '';
+  const hrs = sel.appointmentDurationMinutes ? sel.appointmentDurationMinutes / 60 : 0;
+  const rateCents = familyId === 'cat_deep' ? 4500 : 3500;
+  const total = formatMoney(rateCents * hrs, locale);
+  const rate = formatMoney(rateCents, locale);
+  return `<label class="extra-check">
+    <input type="checkbox" data-action-change="toggle-extra" ${S.extraCleaner ? 'checked' : ''}>
+    <span class="extra-q">${esc(t('extra.question'))}</span>
+    <span class="extra-p">${esc(t('extra.rate', { rate }))} · ${esc(t('extra.total', { amount: total, h: hrs }))}</span>
+  </label>`;
+}
+
 function serviceOptionsHtml(familyId: string): string {
   const list = clientServiceOptions(familyId);
   return (
@@ -409,7 +428,8 @@ function serviceOptionsHtml(familyId: string): string {
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
-    '</div>'
+    '</div>' +
+    extraCleanerHtml(familyId)
   );
 }
 
@@ -763,6 +783,7 @@ async function refreshQuote(): Promise<void> {
       addressId: S.addressId ?? undefined,
       placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
       addOns: selectedAddOns(),
+      extraCleaner: S.extraCleaner === true,
       promotionCode: promo15Code() ?? undefined,
     });
     if (seq !== quoteSeq) return;
@@ -790,7 +811,7 @@ function renderLedger(): void {
     // Lines cascade in rather than appearing as a block.
     h += `<div class="ln${save ? ' save' : ''}${l.subtotalCents === 0 ? ' mut' : ''}"
       style="animation-delay:${row++ * 45}ms">
-      <span class="l">${esc(l.type === 'SERVICE' && svc() ? serviceDisplayName(svc()!) : l.description)}</span>
+      <span class="l">${esc(l.type === 'SERVICE' && svc() ? serviceDisplayName(svc()!) : l.code === 'extra-cleaner' ? t('extra.line', { h: l.quantity ?? '' }) : l.description)}</span>
       <span class="v">${formatMoney(l.subtotalCents, locale)}</span></div>`;
   }
   h += `<div class="ln rule mut"><span class="l">${esc(t('ledger.subtotal'))}</span>
@@ -868,10 +889,10 @@ async function loadSlots(): Promise<void> {
   area.innerHTML = `<div class="sk sk-line" style="width:52%"></div>
     <div class="sk-slots" style="margin-top:14px">${'<div class="sk sk-slot"></div>'.repeat(8)}</div>`;
   try {
-    const res = await api.availability(S.serviceOptionId, selectedDay);
+    const res = await api.availability(S.serviceOptionId, selectedDay, S.extraCleaner === true);
     if (!res.slots.length) {
       area.innerHTML = `<div class="empty-state">
-        <div class="empty-ic">📅</div>
+        <div class="empty-ic" aria-hidden="true">—</div>
         <div class="empty-t">${esc(t('slots.none'))}</div>
         <button class="btn btn-ghost" data-action="open-help">${esc(t('concierge.callMe'))}</button></div>`;
       return;
@@ -1664,7 +1685,9 @@ function sectionSummary(step: string): string {
   const s = svc();
   switch (step) {
     case 'service':
-      return s ? serviceDisplayName(s) : '';
+      return s
+        ? serviceDisplayName(s) + (S.extraCleaner ? ` · + ${t('extra.summary')}` : '')
+        : '';
     case 'property':
       return [S.propertyType ? t('property.' + S.propertyType) : '', S.propertySize ?? '']
         .filter(Boolean)
@@ -2302,6 +2325,19 @@ function installDelegation(): void {
     } catch (err) {
       console.error('[action]', el.dataset.action, err);
       toast(t('error.GENERIC'));
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.actionChange === 'toggle-extra') {
+      S.extraCleaner = el.checked;
+      // Crew size changes real availability: a held/picked slot may vanish.
+      S.slotStartAt = null;
+      saveDraft(S);
+      renderServiceOptions();
+      void refreshQuote();
+      if (selectedDay) void loadSlots();
     }
   });
 

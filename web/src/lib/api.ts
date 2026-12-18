@@ -291,6 +291,7 @@ export const api = {
     /** Guest selection: the server derives distance from the place. */
     placeId?: string;
     addOns?: { id: string; quantity: number }[];
+    extraCleaner?: boolean;
     promotionCode?: string;
   }) => call<{ quote: Quote }>('/api/v1/quotes', { method: 'POST', body: JSON.stringify(input) }),
 
@@ -300,9 +301,9 @@ export const api = {
       body: JSON.stringify({ email, consent: true, locale }),
     }),
 
-  availability: (serviceOptionId: string, date: string) =>
+  availability: (serviceOptionId: string, date: string, extraCleaner = false) =>
     call<{ date: string; slots: Slot[] }>(
-      `/api/v1/availability?serviceOptionId=${encodeURIComponent(serviceOptionId)}&date=${date}`,
+      `/api/v1/availability?serviceOptionId=${encodeURIComponent(serviceOptionId)}&date=${date}${extraCleaner ? '&extraCleaner=1' : ''}`,
     ),
 
   createHold: (quoteId: string, startAt: string, idempotencyKey: string) =>
@@ -403,6 +404,8 @@ export interface BookingDraft {
   productSupplyOption: string | null;
   frequency: string | null;
   addOns: Record<string, number>;
+  /** Second employee taken by the client (Basic +$35/h, Deep +$45/h). */
+  extraCleaner: boolean;
   addressId: string | null;
   /** Guest-selected place, in memory only — never persisted to storage. */
   addressPlaceId: string | null;
@@ -424,6 +427,7 @@ export const emptyDraft: BookingDraft = {
   productSupplyOption: null,
   frequency: null,
   addOns: {},
+  extraCleaner: false,
   addressId: null,
   addressPlaceId: null,
   addressSummary: null,
@@ -466,6 +470,7 @@ function safeDraftSelections(d: Partial<BookingDraft>): Partial<BookingDraft> {
     productSupplyOption: typeof d.productSupplyOption === 'string' ? d.productSupplyOption : null,
     frequency: typeof d.frequency === 'string' ? d.frequency : null,
     addOns,
+    extraCleaner: d.extraCleaner === true,
   };
 }
 

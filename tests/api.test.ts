@@ -664,13 +664,13 @@ d('HTTP API', () => {
     expect(booking.body.booking.bookingNumber).toBe(`R2N-${YEAR}-000001`);
     expect(booking.body.booking.grandTotalCents).toBe(24145);
     expect(booking.body.booking.paymentStatus).toBe('NOT_COLLECTED');
-    expect(booking.body.booking.crewSize).toBe(2);
+    expect(booking.body.booking.crewSize).toBe(1); // base = 1 employee (2026-12-18 model)
 
     const row = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.body.booking.id },
       include: { staff: true, history: true },
     });
-    expect(row.staff).toHaveLength(2);
+    expect(row.staff).toHaveLength(1);
     expect(row.history).toHaveLength(1);
 
     const consumed = await prisma.bookingHold.findUniqueOrThrow({
@@ -747,7 +747,7 @@ d('HTTP API', () => {
     expect(second.status).toBe(201);
     expect(second.body.booking.bookingNumber).toBe(first.body.booking.bookingNumber);
     expect(await prisma.booking.count()).toBe(1);
-    expect(await prisma.bookingStaff.count()).toBe(2); // not four
+    expect(await prisma.bookingStaff.count()).toBe(1); // not two
   });
 
   it('the same key with a different payload is a conflict, not a second command', async () => {
@@ -1023,7 +1023,7 @@ d('durability across process restart', () => {
     expect(retry.status).toBe(201);
     expect(retry.body.booking.bookingNumber).toBe(first.body.booking.bookingNumber);
     expect(await prisma.booking.count()).toBe(1);
-    expect(await prisma.bookingStaff.count()).toBe(2);
+    expect(await prisma.bookingStaff.count()).toBe(1); // base crew, no second employee
     await b.client.$disconnect();
   });
 
@@ -1164,7 +1164,7 @@ d('returning-customer booking template', () => {
     expect(res.body.bookingTemplate.serviceOptionId).toBe('svc_basic_2x3');
     expect(res.body.bookingTemplate.frequency).toBe('WEEKLY');
     expect(res.body.bookingTemplate.addressId).toBe(addressId);
-    expect(res.body.bookingTemplate.requiredStaffCount).toBe(2);
+    expect(res.body.bookingTemplate.requiredStaffCount).toBe(1); // base, no second employee taken
     expect(res.body.addresses).toHaveLength(1);
   });
 

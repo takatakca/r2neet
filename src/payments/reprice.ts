@@ -77,6 +77,7 @@ export class QuoteRevalidator {
       distanceKm?: number;
       addOns?: { id: string; quantity: number }[];
       promotionCode?: string | null;
+      extraCleaner?: boolean;
     };
 
     const fresh = createQuote({
@@ -84,6 +85,7 @@ export class QuoteRevalidator {
       frequency: quote.frequency as CleaningFrequency,
       productSupplyOption: (snap.productSupplyOption ?? undefined) as ProductSupplyType | undefined,
       addOns: snap.addOns ?? [],
+      extraCleaner: snap.extraCleaner === true,
       transport: { distanceKm: snap.distanceKm ?? 0 },
       promotionCode: snap.promotionCode ?? null,
       eligibility: {

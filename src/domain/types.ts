@@ -341,6 +341,8 @@ export interface QuoteSnapshot {
     quantity: number;
   } | null;
   addOns: { id: string; unitAmountCents: Cents; quantity: number }[];
+  /** Optional extra cleaner (+$35/hour, max 2 total). Null when not chosen. */
+  extraCleaner: { hours: number; rateCentsPerHour: Cents; amountCents: Cents } | null;
   promotionApplied: { id: string; code: string; amountCents: Cents } | null;
   taxRates: { code: string; rate: MicroPercent; compounding: TaxCompounding }[];
   grandTotalCents: Cents;
