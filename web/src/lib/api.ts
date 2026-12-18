@@ -338,6 +338,7 @@ export const api = {
       holdId: string;
       quoteId: string;
       addressId: string;
+      paymentChoice?: 'card' | 'interac';
       serviceDetails?: {
         propertyType: string;
         propertySize?: string | null;

@@ -23,7 +23,8 @@ export type Template =
   | 'PAYMENT_SUCCEEDED'
   | 'PAYMENT_FAILED'
   | 'PAYMENT_ACTION_REQUIRED'
-  | 'CARD_EXPIRING';
+  | 'CARD_EXPIRING'
+  | 'OWNER_NEW_BOOKING';
 
 export interface RenderedMessage {
   subject?: string;
@@ -49,6 +50,10 @@ export interface TemplateVars {
   amount?: string;
   reason?: string;
   manageUrl?: string;
+  /** Owner alert only: service/duration, client, payment state. */
+  service?: string;
+  customer?: string;
+  payment?: string;
 }
 
 /**
@@ -136,6 +141,16 @@ const COPY: Record<Template, Record<'en' | 'fr', (v: TemplateVars) => RenderedMe
     fr: (v) => ({
       subject: 'Votre banque doit vérifier ce paiement',
       body: `Votre banque demande de vérifier ${v.amount} pour votre ménage du ${v.when}. Confirmez sur ${v.manageUrl ?? 'r2nette.ca/account'}. Votre ménage est toujours réservé.`,
+    }),
+  },
+  OWNER_NEW_BOOKING: {
+    en: (v) => ({
+      subject: `New R2NETTE booking — ${v.bookingNumber}`,
+      body: `New booking ${v.bookingNumber}. Service: ${v.service}. When: ${v.when}. Address: ${v.address}. Customer: ${v.customer}. Amount: ${v.amount}. Payment: ${v.payment}.`,
+    }),
+    fr: (v) => ({
+      subject: `Nouvelle réservation R2NETTE — ${v.bookingNumber}`,
+      body: `Nouvelle réservation ${v.bookingNumber}. Service : ${v.service}. Quand : ${v.when}. Adresse : ${v.address}. Client : ${v.customer}. Montant : ${v.amount}. Paiement : ${v.payment}.`,
     }),
   },
   CARD_EXPIRING: {
@@ -371,7 +386,10 @@ export class NotificationService {
       const provider = this.providers[r.channel as Channel];
       if (!provider?.configured) continue;
 
-      const recipient = await this.recipientFor(r.customerId, r.channel as Channel);
+      const recipient =
+        r.template === 'OWNER_NEW_BOOKING'
+          ? ownerNotificationTargets()[r.channel === 'EMAIL' ? 'email' : 'sms']
+          : await this.recipientFor(r.customerId, r.channel as Channel);
       if (!recipient) {
         // No way to reach them any more. Stop rather than retry forever.
         await this.prisma.notification.update({
@@ -429,4 +447,61 @@ export class NotificationService {
     if (!c) return null;
     return channel === 'EMAIL' ? c.email : (c.phones[0]?.phoneE164 ?? null);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* owner alert: Matt is told about every new booking                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Where the owner alert goes. Email defaults to the business inbox
+ * (r2nette.ca@gmail.com, owner order 2026-12-18) and can be overridden with
+ * OWNER_NOTIFY_EMAIL. The SMS number is NEVER invented: it exists only when
+ * OWNER_NOTIFY_SMS is set in the server environment (Matt's number, config
+ * only). Delivery still needs a configured provider per channel
+ * (EMAIL_API_URL/EMAIL_API_KEY/EMAIL_FROM, TWILIO_*); unconfigured channels
+ * record SUPPRESSED, never a fake send.
+ */
+export function ownerNotificationTargets(
+  env: Record<string, string | undefined> = process.env,
+): { email: string; sms: string | null } {
+  return {
+    email: env.OWNER_NOTIFY_EMAIL?.trim() || 'r2nette.ca@gmail.com',
+    sms: env.OWNER_NOTIFY_SMS?.trim() || null,
+  };
+}
+
+/**
+ * Tell the owner a booking landed: email always, SMS when a number is
+ * configured. One alert per booking per channel (dedupe key), so an
+ * idempotent replay or a retry cannot double-text Matt. The managing
+ * (who we send, capacity, calendar) stays on our side; this is the ping.
+ */
+export async function notifyOwnerNewBooking(
+  notifications: NotificationService,
+  input: { bookingId: string; vars: TemplateVars },
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ email: { sent: boolean; reason?: string }; sms: { sent: boolean; reason?: string } | null }> {
+  const targets = ownerNotificationTargets(env);
+  const email = await notifications.notify({
+    template: 'OWNER_NEW_BOOKING',
+    channel: 'EMAIL',
+    recipient: targets.email,
+    bookingId: input.bookingId,
+    locale: 'fr',
+    vars: input.vars,
+    dedupeKey: `OWNER_NEW_BOOKING:EMAIL:${input.bookingId}`,
+  });
+  const sms = targets.sms
+    ? await notifications.notify({
+        template: 'OWNER_NEW_BOOKING',
+        channel: 'SMS',
+        recipient: targets.sms,
+        bookingId: input.bookingId,
+        locale: 'fr',
+        vars: input.vars,
+        dedupeKey: `OWNER_NEW_BOOKING:SMS:${input.bookingId}`,
+      })
+    : null;
+  return { email, sms };
 }

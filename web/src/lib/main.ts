@@ -1072,6 +1072,7 @@ async function submitBooking(): Promise<void> {
         quoteId: quote!.id,
         addressId: S.addressId!,
         serviceDetails: bookingServiceDetails(),
+        paymentChoice,
       },
       `booking:${hold.id}`,
     );

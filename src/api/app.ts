@@ -89,6 +89,12 @@ import {
   type StripeProvider,
 } from '../payments/stripe-provider.js';
 import { enqueueCustomerProfile } from '../integrations/takatak-sync.js';
+import {
+  NotificationService,
+  HttpEmailProvider,
+  TwilioSmsProvider,
+  notifyOwnerNewBooking,
+} from '../notifications/notification-service.js';
 
 /**
  * R2NETTE HTTP API (v1).
@@ -311,6 +317,7 @@ const bookingSchema = z
     holdId: z.string(),
     quoteId: z.string(),
     addressId: z.string(),
+    paymentChoice: z.enum(['card', 'interac']).optional(),
     serviceDetails: z
       .object({
         propertyType: z.string().trim().min(1).max(80),
@@ -368,6 +375,8 @@ export interface ApiDeps {
    * (FACEBOOK_*); null config = the webhook answers 503 NOT_CONFIGURED.
    */
   facebook?: { config: FacebookConfig | null; graph: FacebookGraph | null; service?: FacebookRequestService };
+  /** Owner booking alerts. Omitted = providers from the environment. */
+  notifications?: NotificationService;
 }
 
 declare global {
@@ -404,6 +413,13 @@ export function createApi(deps: ApiDeps) {
   const bookings = new BookingService(scheduling, quotes, now, () =>
     randomUUID(),
   );
+
+  const notifications =
+    deps.notifications ??
+    new NotificationService(prisma, {
+      EMAIL: new HttpEmailProvider(),
+      SMS: new TwilioSmsProvider(),
+    });
 
   const paymentService = deps.stripe
     ? new PaymentService(prisma, deps.stripe, now)
@@ -2365,12 +2381,55 @@ export function createApi(deps: ApiDeps) {
           customerId, // from session, never from body
           addressId: input.addressId,
           service,
-          serviceDetails: input.serviceDetails,
+          serviceDetails: {
+            ...(input.serviceDetails ?? {}),
+            paymentChoice: input.paymentChoice ?? 'card',
+          },
         });
       } catch (e) {
         // Free the key so a genuine retry can run.
         if (recordId) await idempotency.abandon(recordId);
         throw e;
+      }
+
+      // Owner order 2026-12-18: Matt is pinged (email, plus SMS when a
+      // number is configured) on every new booking; the managing stays on
+      // our side. A failed/unconfigured alert is recorded SUPPRESSED/FAILED
+      // by the notification service and never fails the customer's booking.
+      try {
+        const customer = await prisma.customer.findUnique({
+          where: { id: customerId },
+          include: { phones: true },
+        });
+        const hours = Math.round(((service.appointmentDurationMinutes ?? (booking.endUtc.getTime() - booking.startUtc.getTime()) / 60000) / 60) * 10) / 10;
+        await notifyOwnerNewBooking(notifications, {
+          bookingId: booking.id,
+          vars: {
+            bookingNumber: booking.bookingNumber,
+            service: `${service.name.fr} — ${hours} h (équipe interne prévue : ${service.requiredStaffCount})`,
+            when: new Intl.DateTimeFormat('fr-CA', {
+              timeZone: 'America/Toronto',
+              dateStyle: 'full',
+              timeStyle: 'short',
+            }).format(booking.startUtc),
+            address: [address.unit, address.formattedAddress].filter(Boolean).join(', '),
+            customer: [
+              [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || 'Client',
+              customer?.email,
+              customer?.phones[0]?.phoneE164,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            amount: `${(booking.grandTotalCents / 100).toFixed(2)} $ CAD`,
+            payment:
+              input.paymentChoice === 'interac'
+                ? 'Virement Interac en attente'
+                : 'Carte (Stripe) / paiement plus tard — aucun montant collecté à la réservation',
+          },
+        });
+      } catch {
+        // Alerting must never break a confirmed booking; the notification
+        // row (or its absence in logs) is the evidence, not a 500.
       }
 
       const body = { booking: publicBooking(booking) };

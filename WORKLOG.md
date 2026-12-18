@@ -1,6 +1,6 @@
 # Work log
 
-- 2026-12-18 | Taktak | fix/retrait-choix-nombre-menage → PR | active | Matt 17:21: remove cleaner-count choice from client flow — duration only, simply « Femme de ménage »/« Cleaning », catalogue prices unchanged (3 h at existing 1-cleaner price $110 Basic/$115 Deep; 2 h $140/$130 and 4 h $260/$260 kept), dispatch decides crew internally | PR CI green → merge → deploy → live proof no cleaner count shown
+- 2026-12-18 | Taktak | fix/retrait-choix-nombre-menage → PR | active | Matt 17:21: remove cleaner-count choice from client flow — duration only, simply « Femme de ménage »/« Cleaning », catalogue prices unchanged (3 h at existing 1-cleaner price $110 Basic/$115 Deep; 2 h $140/$130 and 4 h $260/$260 kept), dispatch decides crew internally; Matt 17:23: owner alert on every new booking (email r2nette.ca@gmail.com default / OWNER_NOTIFY_EMAIL, SMS only if OWNER_NOTIFY_SMS configured, providers EMAIL_API_*/TWILIO_*; unconfigured = SUPPRESSED never fake-sent), paymentChoice card/interac recorded | PR CI green → merge → deploy → live proof no cleaner count shown
 
 - 2026-12-18 | Taktak | feat/ux-compacte-popup-traducteur-paiement → PR | active | Matt 16:39: compact collapsible booking sections (chevron reopen), product images, email signup popup -15% first booking (non-stacking, real quote code), FR/EN translator inside booking, Stripe/Interac payment options presented honestly (Stripe not configured live; Quebec card surcharge prohibited per OPC, no fee added) | PR CI green → merge → deploy → live API + parent browser proof
 
