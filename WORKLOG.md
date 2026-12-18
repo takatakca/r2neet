@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-18 | Taktak | feat/continuous-booking-flow → PR | active | Continuous one-page booking flow (Matt request): unlocked sections stacked on one page, completed visible/editable with check, auto-unroll on size/product/address picks, smooth scroll to section, no Back button, sticky price/Continue unchanged, same visual style | PR CI green → merge → deploy → live guest retest 6280 Somerled one-page
+
 - 2026-12-18 | Taktak | fix/guest-address-select → PR | active | Guest address click fix: /address/select no longer 401 for guests (no DB save), guest quote distance derived server-side from placeId, login gate moved to slot hold with clear FR/EN message, no visual change. Local: typecheck+build green, 618 tests passed | PR CI green → merge → deploy → live retest 6280 Somerled guest click
 
 - 2026-12-14 | Taktak (Claude, Anthropic) | claude/billing-claims-utc-20261214 → PR | PR open, CI pending | Billing and call-me claims compared UTC `timestamp(3)` columns with a `timestamptz` parameter: on a database set to Montréal time they ran 5 h late. Pinned with `AT TIME ZONE 'UTC'`; tests/database-timezone.test.ts fails 2/3 on the old queries, 3/3 now; billing+concierge 91/91 on a Montréal-time database; full suite 990/990, 34/34 invariants. Production DB is UTC today: no live fault | Matt: merge after green CI (merge = Deploy)

@@ -1246,10 +1246,20 @@ function goTo(step: string): void {
   S.step = step as typeof S.step;
   saveDraft(S);
   render();
-  const dialog = $('bookingDialog') as HTMLDialogElement | null;
-  if (dialog?.open) { dialog.scrollTo({ top: 0, behavior: reduceMotion() ? 'instant' : 'smooth' }); return; }
+  // Continuous one-page flow: unroll to the section on the same page,
+  // never a page change. Completed sections stay visible above.
+  const section = document.querySelector<HTMLElement>(`.step[data-step="${step}"]`);
+  if (section) {
+    section.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
   const book = $('book');
   if (book) window.scrollTo({ top: book.offsetTop - 60, behavior: 'smooth' });
+}
+
+/** Auto-unroll: completing the frontier section opens the next one. */
+function advanceFrom(step: string): void {
+  if (S.step === step) void goNext();
 }
 
 let navigationBusy = false;
@@ -1524,10 +1534,26 @@ function renderBookingJourney(): void {
 function render(): void {
   renderBookingJourney();
   renderLiveBookingSummary();
-  document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
-    el.classList.toggle('on', el.dataset.step === S.step);
-  });
   renderStepTabs();
+  // Continuous flow: every unlocked section stays stacked on this one
+  // page — completed ones visible and editable, the current one lit,
+  // later ones not yet unrolled. Editing an earlier section never
+  // hides or loses the sections after it.
+  const order = visibleSteps();
+  const currentIdx = Math.max(0, order.indexOf(S.step));
+  const furthestIdx = order.reduce(
+    (max, step, i) => (STEPS.indexOf(step as (typeof STEPS)[number]) <= furthestStep ? i : max),
+    currentIdx,
+  );
+  const shown = new Set(
+    S.step === 'confirmation' ? ['confirmation'] : order.slice(0, Math.max(currentIdx, furthestIdx) + 1),
+  );
+  document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
+    const step = el.dataset.step ?? '';
+    el.classList.toggle('on', shown.has(step));
+    el.classList.toggle('current', step === S.step);
+    el.classList.toggle('done', shown.has(step) && order.indexOf(step) < currentIdx);
+  });
 
   const stickyNext = document.querySelector<HTMLButtonElement>('#sticky .btn-primary');
   if (stickyNext) {
@@ -1543,20 +1569,21 @@ function render(): void {
       : 'flex';
   }
   const back = $('backBtn');
-  if (back) back.style.display = visibleSteps().indexOf(S.step) === 0 ? 'none' : 'inline-flex';
+  // One continuous page: no Back button, earlier sections are right above.
+  if (back) back.style.display = 'none';
 
-  if (S.step === 'property') renderProperty();
-  if (S.step === 'products') renderProducts();
-  if (S.step === 'frequency') {
+  if (shown.has('property')) renderProperty();
+  if (shown.has('products')) renderProducts();
+  if (shown.has('frequency')) {
     renderFrequency();
     renderAddOns();
   }
-  if (S.step === 'address') renderAddress();
+  if (shown.has('address')) renderAddress();
   if (S.step === 'slots') {
     renderDays();
     void loadSlots();
   }
-  if (S.step === 'details') renderDetails();
+  if (shown.has('details')) renderDetails();
   if (S.step === 'checkout') void renderCheckout();
 }
 
@@ -1773,6 +1800,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
     renderProperty();
     saveDraft(S);
+    advanceFrom('property');
   },
 
   'pick-product': (el) => {
@@ -1782,6 +1810,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     saveDraft(S);
 
     void refreshQuote();
+    advanceFrom('products');
   },
 
   'pick-freq': async (el) => {
@@ -1846,6 +1875,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     renderAddress();
 
     await refreshQuote();
+    advanceFrom('address');
   },
 
   'clear-address': () => {
@@ -1881,6 +1911,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
       renderAddress();
 
       await refreshQuote();
+      advanceFrom('address');
     } catch (error) {
       showError(error);
     }
