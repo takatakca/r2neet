@@ -204,9 +204,36 @@ d('address HTTP routes', () => {
     expect(next).not.toBe(tokenUsedForSearch);
   });
 
-  it('requires a session to save an address', async () => {
+  it('lets a guest select an address without saving it to an account', async () => {
+    places.nextDistanceMeters = 12_000;
     const res = await request(app).post('/api/v1/address/select').send({ placeId: 'place_754' });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(res.body.guest).toBe(true);
+    expect(res.body.address.id).toBeNull();
+    expect(res.body.address.placeId).toBe('place_754');
+    expect(res.body.address.city).toBe('Lachine');
+    expect(res.body.travel.distanceKm).toBe(12);
+    // Nothing persisted for a guest.
+    expect(await prisma.customerAddress.count()).toBe(0);
+  });
+
+  it('prices a guest quote from the server-derived place distance', async () => {
+    places.nextDistanceMeters = 35_000; // 35 km -> 15 billable km
+    const quote = await request(app)
+      .post('/api/v1/quotes')
+      .send({
+        serviceOptionId: 'svc_basic_2x3',
+        frequency: 'ONE_TIME',
+        productSupplyOption: 'CLIENT_SUPPLIED',
+        placeId: 'place_754',
+        distanceKm: 0, // ignored: the server derives distance from the place
+      });
+    expect(quote.status).toBe(200);
+    const distanceLine = quote.body.quote.lines.find(
+      (l: { type: string }) => l.type === 'DISTANCE',
+    );
+    expect(distanceLine).toBeTruthy();
+    expect(distanceLine.subtotalCents).toBe(975);
   });
 
   it('never exposes the business origin to the browser', async () => {

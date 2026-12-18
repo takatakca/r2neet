@@ -288,6 +288,8 @@ const quoteSchema = z
       .optional(),
     /** Server resolves distance from this. A distanceKm in the body is ignored. */
     addressId: z.string().optional(),
+    /** Guest address selection: server resolves distance from this place. */
+    placeId: z.string().min(1).max(512).optional(),
     distanceKm: z.number().min(0).max(500).optional(),
     // Deliberately permissive: clients may send these, and we ignore them.
     // Rejecting outright would break naive clients for no security benefit,
@@ -2040,6 +2042,21 @@ export function createApi(deps: ApiDeps) {
           });
           distanceKm = route.distanceKm;
         }
+      } else if (input.placeId) {
+        // Guest flow: the address was selected without an account, so
+        // nothing was saved. Distance is still derived server-side from
+        // the place, never from anything the browser sends.
+        if (!deps.places) {
+          throw new ApiError(
+            503,
+            'INTEGRATION_NOT_CONFIGURED',
+            'Address lookup is not configured. Add GOOGLE_MAPS_API_KEY.',
+          );
+        }
+        const route = await deps.places.computeRoute(origin, {
+          placeId: input.placeId,
+        });
+        distanceKm = route.distanceKm;
       }
 
       let quote;
@@ -2081,6 +2098,7 @@ export function createApi(deps: ApiDeps) {
           requestSnapshot: {
             productSupplyOption: input.productSupplyOption ?? null,
             addressId: input.addressId ?? null,
+            placeId: input.placeId ?? null,
             distanceKm,
             addOns: input.addOns ?? [],
           } as never,
@@ -2413,7 +2431,10 @@ export function createApi(deps: ApiDeps) {
   app.post(
     '/api/v1/address/select',
     wrap(async (req, res) => {
-      const customerId = requireCustomer(req);
+      // Guests may select an address to see their price and the available
+      // times; only a signed-in customer gets it saved to their account.
+      // The login gate lives at the slot hold, not at the address click.
+      const customerId = req.customerId ?? null;
       const provider = requirePlaces();
       const { placeId, sessionId, unit, label } = req.body as {
         placeId?: string;
@@ -2432,6 +2453,25 @@ export function createApi(deps: ApiDeps) {
 
       // Validate the trip before saving the address or queueing a profile update.
       const route = await provider.computeRoute(origin, { placeId });
+
+      if (!customerId) {
+        res.json({
+          address: {
+            id: null,
+            placeId: address.placeId,
+            formattedAddress: address.formattedAddress,
+            city: address.city,
+            postalCode: address.postalCode,
+            unit: unit ?? null,
+          },
+          travel: {
+            distanceKm: Math.round(route.distanceKm * 10) / 10,
+            durationMinutes: Math.round(route.durationSeconds / 60),
+          },
+          guest: true,
+        });
+        return;
+      }
 
       const saved = await prisma.$transaction(async (transaction) => {
         const created = await transaction.customerAddress.create({
@@ -2463,6 +2503,7 @@ export function createApi(deps: ApiDeps) {
       res.json({
         address: {
           id: saved.id,
+          placeId: saved.placeId,
           formattedAddress: saved.formattedAddress,
           city: saved.city,
           postalCode: saved.postalCode,
