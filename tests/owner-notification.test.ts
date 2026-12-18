@@ -79,7 +79,7 @@ describe('owner new-booking alert', () => {
     const noSms = await notifyOwnerNewBooking(svc, { bookingId: 'b1', vars }, {});
     expect(noSms.email.sent).toBe(true);
     expect(noSms.sms).toBeNull();
-    expect(email.sent[0].to).toBe('r2nette.ca@gmail.com');
+    expect(email.sent[0]!.to).toBe('r2nette.ca@gmail.com');
     expect(sms.sent).toHaveLength(0);
 
     const withSms = await notifyOwnerNewBooking(
@@ -89,8 +89,8 @@ describe('owner new-booking alert', () => {
     );
     expect(withSms.email.sent).toBe(true);
     expect(withSms.sms?.sent).toBe(true);
-    expect(sms.sent[0].to).toBe('+15140000000');
-    expect(sms.sent[0].message.body).toContain('Virement Interac en attente');
+    expect(sms.sent[0]!.to).toBe('+15140000000');
+    expect(sms.sent[0]!.message.body).toContain('Virement Interac en attente');
   });
 
   it('records SUPPRESSED instead of faking a send when unconfigured', async () => {
@@ -98,6 +98,6 @@ describe('owner new-booking alert', () => {
     const svc = new NotificationService(prisma as never, {});
     const res = await notifyOwnerNewBooking(svc, { bookingId: 'b3', vars }, {});
     expect(res.email).toEqual({ sent: false, reason: 'NOT_CONFIGURED' });
-    expect(prisma.rows[0].status).toBe('SUPPRESSED');
+    expect(prisma.rows[0]!.status).toBe('SUPPRESSED');
   });
 });
