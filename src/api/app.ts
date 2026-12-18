@@ -290,6 +290,8 @@ const quoteSchema = z
     addressId: z.string().optional(),
     /** Guest address selection: server resolves distance from this place. */
     placeId: z.string().min(1).max(512).optional(),
+    /** Discount code presented by the customer (e.g. email-signup BIENVENUE15). */
+    promotionCode: z.string().trim().max(64).optional(),
     distanceKm: z.number().min(0).max(500).optional(),
     // Deliberately permissive: clients may send these, and we ignore them.
     // Rejecting outright would break naive clients for no security benefit,
@@ -2068,6 +2070,7 @@ export function createApi(deps: ApiDeps) {
             ProductSupplyType | undefined,
           transport: { distanceKm },
           addOns: input.addOns,
+          promotionCode: input.promotionCode ?? null,
           eligibility: GUEST,
         });
       } catch (e) {
@@ -2101,6 +2104,7 @@ export function createApi(deps: ApiDeps) {
             placeId: input.placeId ?? null,
             distanceKm,
             addOns: input.addOns ?? [],
+            promotionCode: input.promotionCode ?? null,
           } as never,
           firstVisit: (quote.firstVisit ?? null) as never,
           subsequentVisitPreview: (quote.subsequentVisitPricingPreview ??
@@ -2870,6 +2874,33 @@ export function createApi(deps: ApiDeps) {
       res
         .status(201)
         .json({ callbackId: out.callback.id, status: out.callback.status });
+    }),
+  );
+
+
+  // Email-signup popup (-15% first booking). Capture only, with explicit
+  // consent; this endpoint sends NO email. The returned code is applied to
+  // the quote by the pricing engine (non-stacking, best single discount).
+  app.post(
+    '/api/v1/leads/email-signup',
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          email: z.string().trim().toLowerCase().email().max(254),
+          consent: z.literal(true),
+          locale: z.enum(['fr', 'en']).optional(),
+        })
+        .parse(req.body);
+      const lead = await prisma.emailLead.upsert({
+        where: { email: body.email },
+        create: {
+          email: body.email,
+          locale: body.locale ?? 'fr',
+          consentAt: now(),
+        },
+        update: { locale: body.locale ?? undefined, consentAt: now() },
+      });
+      res.status(201).json({ ok: true, promoCode: lead.promoCode, discountPercent: 15 });
     }),
   );
 

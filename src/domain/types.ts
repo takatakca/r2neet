@@ -60,7 +60,7 @@ export type PaymentPolicyType = (typeof PaymentPolicyType)[keyof typeof PaymentP
 export const PromotionType = { FIXED: 'FIXED', PERCENT: 'PERCENT' } as const;
 export type PromotionType = (typeof PromotionType)[keyof typeof PromotionType];
 
-export const PromotionFamily = { NEW_CUSTOMER: 'NEW_CUSTOMER' } as const;
+export const PromotionFamily = { NEW_CUSTOMER: 'NEW_CUSTOMER', EMAIL_SIGNUP: 'EMAIL_SIGNUP' } as const;
 export type PromotionFamily = (typeof PromotionFamily)[keyof typeof PromotionFamily];
 
 export const DiscountStackingPolicy = {
@@ -227,6 +227,8 @@ export interface Promotion {
   eligibleServiceIds: string[] | null;
   minimumSpendCents: Cents | null;
   stackable: boolean;
+  /** Only eligible when the customer presents this promotion's code. */
+  requiresCode?: boolean;
   active: boolean;
   ownerReviewRequired: boolean;
   description: string;

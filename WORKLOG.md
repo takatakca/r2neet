@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-18 | Taktak | feat/ux-compacte-popup-traducteur-paiement → PR | active | Matt 16:39: compact collapsible booking sections (chevron reopen), product images, email signup popup -15% first booking (non-stacking, real quote code), FR/EN translator inside booking, Stripe/Interac payment options presented honestly (Stripe not configured live; Quebec card surcharge prohibited per OPC, no fee added) | PR CI green → merge → deploy → live API + parent browser proof
+
 - 2026-12-18 | Taktak | feat/continuous-booking-flow → PR | active | Continuous one-page booking flow (Matt request): unlocked sections stacked on one page, completed visible/editable with check, auto-unroll on size/product/address picks, smooth scroll to section, no Back button, sticky price/Continue unchanged, same visual style | PR CI green → merge → deploy → live guest retest 6280 Somerled one-page
 
 - 2026-12-18 | Taktak | fix/guest-address-select → PR | active | Guest address click fix: /address/select no longer 401 for guests (no DB save), guest quote distance derived server-side from placeId, login gate moved to slot hold with clear FR/EN message, no visual change. Local: typecheck+build green, 618 tests passed | PR CI green → merge → deploy → live retest 6280 Somerled guest click

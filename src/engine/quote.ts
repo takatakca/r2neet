@@ -144,6 +144,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     frequencyRule,
     promotions: activePromotions,
     eligibility,
+    couponCode: request.promotionCode,
     isFirstVisit: true,
   });
 
@@ -159,6 +160,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
         frequencyRule,
         promotions: activePromotions,
         eligibility,
+        couponCode: request.promotionCode,
         isFirstVisit: false,
       })
     : null;
