@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-18 | Taktak | fix/retrait-choix-nombre-menage → PR | active | Matt 17:21: remove cleaner-count choice from client flow — duration only, simply « Femme de ménage »/« Cleaning », catalogue prices unchanged (3 h at existing 1-cleaner price $110 Basic/$115 Deep; 2 h $140/$130 and 4 h $260/$260 kept), dispatch decides crew internally | PR CI green → merge → deploy → live proof no cleaner count shown
+
 - 2026-12-18 | Taktak | feat/ux-compacte-popup-traducteur-paiement → PR | active | Matt 16:39: compact collapsible booking sections (chevron reopen), product images, email signup popup -15% first booking (non-stacking, real quote code), FR/EN translator inside booking, Stripe/Interac payment options presented honestly (Stripe not configured live; Quebec card surcharge prohibited per OPC, no fee added) | PR CI green → merge → deploy → live API + parent browser proof
 
 - 2026-12-18 | Taktak | feat/continuous-booking-flow → PR | active | Continuous one-page booking flow (Matt request): unlocked sections stacked on one page, completed visible/editable with check, auto-unroll on size/product/address picks, smooth scroll to section, no Back button, sticky price/Continue unchanged, same visual style | PR CI green → merge → deploy → live guest retest 6280 Somerled one-page
