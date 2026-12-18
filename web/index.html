@@ -221,8 +221,11 @@ background-position:50%;background-size:200%;opacity:0;transition:background-siz
 .grid{display:grid;gap:24px}
 .grid>*{min-width:0}
 @media(min-width:1000px){.grid{grid-template-columns:minmax(0,1fr) 372px;gap:34px;align-items:start}}
-.step{display:none;animation:rise .42s var(--e);overflow-x:clip}
+.step{display:none;animation:rise .42s var(--e);overflow-x:clip;scroll-margin-top:84px}
 .step.on{display:block}
+.step.on + .step.on{margin-top:34px;padding-top:30px;border-top:1px solid var(--line)}
+.step.done h2{font-size:clamp(20px,5vw,26px)}
+.step.done h2:after{content:" ✓";color:var(--aqua-dk)}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .step.on>*{animation:rise .44s var(--e) backwards}
 .step.on>*:nth-child(1){animation-delay:.02s}
