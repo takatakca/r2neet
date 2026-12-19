@@ -233,6 +233,7 @@ function applyLocale(): void {
   });
   const addr = $('addrInput') as HTMLInputElement | null;
   if (addr) addr.placeholder = t('address.search');
+  if (services.length) renderFamilies();
   render();
   renderLedger();
 }
@@ -256,7 +257,16 @@ const showError = (e: unknown) =>
 
 const svc = () => services.find((s) => s.id === S.serviceOptionId) ?? null;
 /** Catalogue names ship en/fr; Spanish UI falls back to English names. */
-const locName = (n: { en: string; fr: string }): string => (locale === 'fr' ? n.fr : n.en);
+const ES_NAMES: Record<string, string> = {
+  'Move-In / Move-Out Cleaning — 2 Cleaners × 2 Hours': 'Limpieza de mudanza — 2 personas × 2 horas',
+  'Carpet Cleaning': 'Limpieza de alfombras',
+  'Window Cleaning — Quote Required': 'Limpieza de ventanas — cotización requerida',
+  'Laundry wash & fold': 'Lavado y doblado de ropa', 'per load': 'por carga',
+  'Garbage removal': 'Retiro de basura', flat: 'precio fijo',
+  'Glass / patio door cleaning': 'Limpieza de puertas de vidrio', 'per door': 'por puerta',
+};
+const locName = (n: { en: string; fr: string }): string =>
+  locale === 'fr' ? n.fr : locale === 'es' ? (ES_NAMES[n.en] ?? n.en) : n.en;
 
 /* ------------------------------------------------------------------ */
 /* services                                                            */
@@ -348,9 +358,13 @@ function serviceDisplayName(s: ServiceOption): string {
         ? s.categoryId === 'cat_deep'
           ? 'Grand ménage'
           : 'Femme de ménage'
-        : s.categoryId === 'cat_deep'
-          ? 'Deep clean'
-          : 'Basic clean';
+        : locale === 'es'
+          ? s.categoryId === 'cat_deep'
+            ? 'Limpieza profunda'
+            : 'Limpieza básica'
+          : s.categoryId === 'cat_deep'
+            ? 'Deep clean'
+            : 'Basic clean';
     return hrs ? `${base} — ${hrs} ${t('service.hours')}` : base;
   }
   return locName(s.name);
@@ -786,14 +800,21 @@ function renderAddress(): void {
 
 async function refreshQuote(): Promise<void> {
   const s = svc();
-  if (!s || !S.frequency || s.pricingMode === 'QUOTE_REQUIRED') return;
-  if (s.productSupplyMode === 'REQUIRED_SELECTION' && !S.productSupplyOption) return;
+  if (!s || s.pricingMode === 'QUOTE_REQUIRED') return;
+  // Price preview from the first screen (proof 23:29: footer showed
+  // "— Total" until frequency+products were picked). Until the client
+  // chooses, price the neutral defaults — one-time, own products (free) —
+  // and re-price the moment a real choice is made. No price changes.
+  const frequency = S.frequency ?? 'ONE_TIME';
+  const productSupplyOption =
+    S.productSupplyOption ??
+    (s.productSupplyMode === 'REQUIRED_SELECTION' ? 'CLIENT_SUPPLIED' : undefined);
   const seq = ++quoteSeq;
   try {
     const res = await api.quote({
       serviceOptionId: S.serviceOptionId!,
-      frequency: S.frequency,
-      productSupplyOption: S.productSupplyOption ?? undefined,
+      frequency,
+      productSupplyOption,
       addressId: S.addressId ?? undefined,
       placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
       addOns: selectedAddOns(),
@@ -898,7 +919,7 @@ function renderDays(): void {
   }
   if (!selectedDay) selectedDay = days[1]!.key;
   const fmt = (d: Date, o: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-CA', {
+    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : locale === 'es' ? 'es-CA' : 'en-CA', {
       timeZone: 'America/Toronto',
       ...o,
     }).format(d);
@@ -1359,9 +1380,11 @@ async function loadReviews(): Promise<void> {
 /* email signup popup: $15 off first service, once, never blocking     */
 /* ------------------------------------------------------------------ */
 
-// First visit once only: closing (Close / No thanks) writes _done, a code
-// or a known customer also suppresses it forever. Absence on a profile
-// that already closed it is the intended behaviour, not a bug.
+// Opening pop-up (Matt 2026-12-18): shown on every new visit until the
+// client signs up (code stored) or is a known customer. Closing it only
+// dismisses it for THIS visit (sessionStorage) — the old permanent _done
+// flag meant anyone who closed it once (incl. Matt, incl. proof profiles)
+// never saw it again (proof 23:29). Legacy _done is ignored on purpose.
 
 type PromoLang = 'fr' | 'en' | 'es';
 let promoLang: PromoLang = 'en';
@@ -1384,8 +1407,8 @@ function applyPromoLang(lang: PromoLang): void {
 
 function maybeShowPromo15(): void {
   try {
-    if (localStorage.getItem(PROMO15_KEY + '_done')) return;
-  } catch { return; }
+    if (sessionStorage.getItem(PROMO15_KEY + '_seen')) return;
+  } catch { /* storage unavailable: still show */ }
   if (ctx?.customer) return; // known customer: no popup
   if (promo15Code()) return;
   const dlg = $('promo15') as HTMLDialogElement | null;
@@ -1402,13 +1425,15 @@ function maybeShowPromo15(): void {
   if (dlg.parentElement !== document.body) document.body.append(dlg);
   applyPromoLang(locale);
   dlg.showModal();
+  const video = dlg.querySelector<HTMLVideoElement>('video');
+  if (video) void video.play().catch(() => { /* poster remains */ });
 }
 
 function closePromo15(done: boolean): void {
   const dlg = $('promo15') as HTMLDialogElement | null;
   if (dlg?.open) dlg.close();
   if (done) {
-    try { localStorage.setItem(PROMO15_KEY + '_done', '1'); } catch { /* ignore */ }
+    try { sessionStorage.setItem(PROMO15_KEY + '_seen', '1'); } catch { /* ignore */ }
   }
 }
 
@@ -1519,7 +1544,7 @@ async function goNext(): Promise<boolean> {
   return true;
   } finally {
     navigationBusy = false;
-    buttons.forEach(button => { if (button.dataset.action === 'next') button.disabled = false; });
+    render(); // re-apply Continue guard state for the (new) step
   }
 }
 
@@ -1841,7 +1866,9 @@ function render(): void {
   if (stickyNext) {
     stickyNext.dataset.action = S.step === 'checkout' ? 'confirm' : 'next';
     stickyNext.textContent = t(S.step === 'checkout' ? 'checkout.confirm' : 'common.continue');
-    stickyNext.disabled = S.step === 'checkout';
+    const guard = STEP_GUARDS[S.step];
+    stickyNext.disabled =
+      S.step === 'checkout' || (S.step !== 'details' && guard ? !guard() : false);
     stickyNext.hidden = S.step === 'confirmation';
   }
   const nav = $('nav');
@@ -2537,6 +2564,7 @@ export async function boot(): Promise<void> {
   }
 
   render();
+  void refreshQuote();
   setBoot('READY');
   // Non-essential: never blocks first paint.
   void loadPromotions();
@@ -2553,8 +2581,13 @@ function openBooking(): void {
   if (book) $('bookingMount')?.append(book);
   const sticky = $('sticky');
   if (sticky) dialog.append(sticky);
-  if (!S.serviceOptionId && S.step !== 'service') { S.step = 'service'; render(); }
+  // Every Book tap opens at step 1 Service (Matt 2026-12-18; proof 23:29
+  // resumed at step 5 Address blank after reload). Selections are kept,
+  // the address is never persisted, and the total is priced on open.
+  if (S.step !== 'confirmation') S.step = 'service';
   if (!dialog.open) dialog.showModal();
+  render();
+  void refreshQuote();
   renderLedger();
   document.querySelector<HTMLElement>('.help-fab')?.style.setProperty('display', 'none');
   renderLedger();

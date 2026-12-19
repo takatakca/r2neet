@@ -260,7 +260,7 @@ background:
 .fam-go{position:relative;font-size:22px;opacity:.75}
 
 .opts{display:grid;gap:10px}
-.opts.tiles{grid-template-columns:repeat(2,1fr)}
+.opts.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:620px){.opts.tiles{grid-template-columns:repeat(4,1fr)}}
 .opt{position:relative;display:flex;gap:13px;align-items:flex-start;background:#fff;border:1.5px solid var(--line);
 border-radius:var(--r);padding:17px;text-align:left;width:100%;
@@ -1099,9 +1099,19 @@ footer .f-in{position:relative;max-width:1160px;margin:0 auto}
 
 @media (max-width: 860px) {
   .desktop-navigation,
-  .landing-language,
   .landing-book-button {
     display: none;
+  }
+
+  .landing-language {
+    padding: 0 8px;
+    min-height: 38px;
+  }
+
+  .landing-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 
   .mobile-menu-button {
@@ -2199,11 +2209,11 @@ background:#fff;display:grid;place-items:center;cursor:pointer;transition:transf
 .opt-t{font-size:15px}
 .tile{padding:10px 6px;gap:4px;min-height:64px;justify-content:center}
 .tile .ic{font-size:19px}
-.opts.tiles{grid-template-columns:repeat(3,1fr)}
-.property-size-grid{grid-template-columns:repeat(4,1fr)!important}
+.opts.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.property-size-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
 .property-size-grid .tile{min-height:48px;padding:8px 4px}
 .property-size-grid .opt-t{font-size:15.5px;font-weight:700}
-@media(min-width:620px){.opts.tiles{grid-template-columns:repeat(6,1fr)}.property-size-grid{grid-template-columns:repeat(8,1fr)!important}}
+@media(min-width:620px){.opts.tiles{grid-template-columns:repeat(6,minmax(0,1fr))}.property-size-grid{grid-template-columns:repeat(8,minmax(0,1fr))!important}}
 #products{gap:8px}
 .kit{flex-direction:row;align-items:stretch;border-radius:16px}
 .kit-img{width:84px;min-height:84px;object-fit:cover;flex:none}
@@ -2449,6 +2459,11 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 .slot-address .ok{color:#0e786f;font-weight:900}
 .slot-address .link{margin-left:auto;flex:none}
 body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:none!important}
+/* Final proof 23:29: no clipped home cards, Continue visibly disabled. */
+.booking-dialog .opts.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.booking-dialog .opt{min-width:0}
+.booking-dialog .opt-t{overflow-wrap:anywhere}
+.booking-dialog .sticky .btn-primary:disabled{opacity:.45;box-shadow:none}
 @media(max-width:999px){
   .help-fab{bottom:calc(var(--privacy-h,0px) + var(--dock-h,0px) + 14px)}
   dialog.booking-dialog .sticky{position:fixed;bottom:0}
@@ -2853,7 +2868,7 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
 <div class="scrim" id="sheet">
   
 <dialog id="promo15" class="promo15" aria-labelledby="promo15Title">
-  <div class="promo15-media"><video class="promo15-img" src="https://videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4" poster="https://images.pexels.com/videos/9473221/pexels-photo-9473221.jpeg?cs=tinysrgb&w=540" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video><div class="promo15-caption" id="promo15Caption">A clean home, effortlessly.</div></div>
+  <div class="promo15-media"><video class="promo15-img" src="https://videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4" poster="/assets/services/basic.jpg" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video><div class="promo15-caption" id="promo15Caption">A clean home, effortlessly.</div></div>
   <button type="button" class="promo15-x" data-action="promo15-close" aria-label="Close">✕</button>
   <div class="promo15-lang" role="group" aria-label="Language / Langue / Idioma">
     <button type="button" data-action="promo15-lang" data-lang="fr">FR</button>
