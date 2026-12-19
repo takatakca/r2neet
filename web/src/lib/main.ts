@@ -47,6 +47,7 @@ import {
 } from './api.js';
 import { checkoutMode, mapPaymentError, type PaymentConfig } from './checkout.js';
 import { extraEmployeeOffer } from './extra-employee.js';
+import { familySwitchTarget, shouldCloseOpenFamily } from './family-switch.js';
 
 type BootState = 'BOOTING' | 'READY' | 'API_UNAVAILABLE' | 'FRONTEND_ERROR';
 
@@ -2030,13 +2031,16 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     syncDock();
   },
 
-  'pick-family': (el) => {
+  'pick-family': async (el) => {
     const id = el.dataset.family;
     if (!id) return;
     const stacked = stackedQuery.matches;
 
-    // Narrow screens: tapping the open card closes it (the choice is kept).
-    if (stacked && openId() === id) {
+    // Narrow screens: tapping the open card closes it (the choice is
+    // kept) — unless the chosen service is from another family: then
+    // this tap is a Basic↔Deep switch and must reprice (live re-proof
+    // 2026-12-19 07:30: Deep tap swallowed, Basic total stayed).
+    if (shouldCloseOpenFamily(stacked, openId(), id, svc())) {
       openFamilyId = null;
       renderFamilies();
       return;
@@ -2045,25 +2049,23 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     openFamilyId = id;
     S.familyId = id;
 
-    if (svc() && svc()!.categoryId !== S.familyId) {
-      // Switching Basic↔Deep reprices immediately at the same duration
-      // (live proof 2026-12-19: total stayed stale until a duration tap).
-      const minutes = svc()!.appointmentDurationMinutes;
-      const match = clientServiceOptions(id).find(
-        (option) => option.appointmentDurationMinutes === minutes,
-      );
+    const match = familySwitchTarget(services, svc(), id);
+    if (svc() && svc()!.categoryId !== id) {
+      // Switching Basic↔Deep reprices immediately at the same duration,
+      // with no duration tap. Clear the old quote first so the footer
+      // never shows the previous family's total while repricing.
       S.serviceOptionId = match?.id ?? null;
       S.slotStartAt = null;
       hold = null;
       selectedDay = null;
-      if (!match) quote = null;
+      quote = null;
       saveDraft(S);
       renderLedger();
-      if (match) void refreshQuote();
     }
 
     renderFamilies();
     render();
+    if (match) await refreshQuote();
 
     if (stacked) {
       // Bring the card and its options into view, whatever card was tapped.
@@ -2090,6 +2092,8 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
   const service = svc();
   if (!service) return;
+  S.familyId = service.categoryId;
+  openFamilyId = service.categoryId;
 
   /*
    * A newly selected service starts as a one-time cleaning when that
