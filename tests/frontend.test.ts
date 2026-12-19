@@ -840,8 +840,11 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
   it('coupon 21:46: $15 fixed, real photo, FR/EN/ES selector, no $20', () => {
     const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
     const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
-    expect(html).toContain('videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4');
-    expect(html).toContain('autoplay muted loop playsinline');
+    expect(html).toContain('/assets/video/promo15-en.mp4');
+    expect(html).toContain('autoplay muted playsinline');
+    expect(main).toContain("fr: '/assets/video/promo15-fr.mp4'");
+    expect(main).toContain("es: '/assets/video/promo15-es.mp4'");
+    expect(html).toContain('data-action="promo15-sound"');
     expect(html).toContain('data-lang="es"');
     expect(html).toContain('−15 $');
     expect(main).toContain('15 $ de descuento en su primer servicio');
@@ -857,6 +860,28 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(html).toContain('tel:+15144448578');
     expect(i18n).toContain("export type Locale = 'en' | 'fr' | 'es';");
     expect(i18n).toContain("'service.title': '¿Qué tipo de limpieza?'");
+  });
+
+  it('Matt 2026-12-19: speaking videos, no 2h, one-screen property, dashboard', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const accountHtml = readFileSync(new URL('../web/account.html', import.meta.url), 'utf8');
+    const account = readFileSync(new URL('../web/src/lib/account.ts', import.meta.url), 'utf8');
+    expect(main).toContain("fr: '/assets/video/promo15-fr.mp4'");
+    expect(main).toContain("en: '/assets/video/promo15-en.mp4'");
+    expect(main).toContain("es: '/assets/video/promo15-es.mp4'");
+    expect(main).toContain("'promo15-sound'");
+    expect(main).toContain("(x.appointmentDurationMinutes ?? 0) >= 180");
+    expect(main).toContain("S.serviceOptionId = 'svc_basic_1x3'");
+    expect(html).toContain('.step[data-step="property"] .property-grid .opt{min-height:72px');
+    expect(html).toContain('.step[data-step="property"] .rental-question');
+    expect(main).toContain('confirm-logo');
+    expect(main).toContain('/account?booking=');
+    expect(accountHtml).toContain('data-pane="calendar"');
+    expect(accountHtml).toContain('r2nette-logo-white.svg');
+    expect(account).toContain('jobTimeline');
+    expect(account).toContain('selectedBookingId');
+    expect(account).toContain('dash-stats');
   });
 
   it('browser proof 22:58: boot cannot die on dialogOpen, web is typechecked', () => {

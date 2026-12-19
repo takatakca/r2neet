@@ -1,10 +1,19 @@
 # Video sources
 
-- Coupon pop-up video: real human footage, woman in uniform cleaning a
-  window with a spray bottle. Pexels video 9473221 by Liliana Drew,
-  Pexels free licence:
+- Coupon pop-up videos: three distinct speaking versions, one per language
+  (Matt 2026-12-19):
+  - `promo15-en.mp4` — English voice: "Welcome to R Two Nette. Get fifteen
+    dollars off your first cleaning. Book online in minutes."
+  - `promo15-fr.mp4` — French (Canada) voice: "Bienvenue chez R Deux Nette.
+    Obtenez quinze dollars de rabais sur votre premier ménage. Réservez en
+    ligne en quelques minutes."
+  - `promo15-es.mp4` — Spanish voice: "Bienvenido a R Dos Nette. Reciba
+    quince dólares de descuento en su primera limpieza. Reserve en línea
+    en minutos."
+- Picture: real human footage, woman in uniform cleaning a window with a
+  spray bottle. Pexels video 9473221 by Liliana Drew, Pexels free licence:
   https://www.pexels.com/video/woman-working-standing-windows-9473221/
-  Served from the Pexels CDN, SD 540x960, 423 KB, autoplay muted loop
-  playsinline, poster fallback from the same Pexels video.
-  Not AI-generated. (Binary cannot ride the GitHub connector push, so the
-  licensed CDN file is referenced directly; verified 200 on 2026-12-18.)
+  Not an AI person. Voice tracks produced for R2NETTE and muxed locally;
+  540x960 H.264 + AAC, faststart. Browsers block audible autoplay, so the
+  pop-up starts muted with an obvious Listen / Écouter / Escuchar button;
+  switching FR/EN/ES swaps file, voice, captions, text and menu together.

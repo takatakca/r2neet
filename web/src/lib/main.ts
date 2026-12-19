@@ -61,6 +61,10 @@ if (S.propertyType === 'airbnb') {
   S.propertyType = 'apartment';
   S.isShortTermRental = true;
 }
+// Matt 2026-12-19: Basic/Deep 2 hours is no longer offered. Old drafts and
+// deep links move to the matching 3-hour service instead of resurrecting it.
+if (S.serviceOptionId === 'svc_basic_2x2') S.serviceOptionId = 'svc_basic_1x3';
+if (S.serviceOptionId === 'svc_deep_2x2') S.serviceOptionId = 'svc_deep_1x3';
 let services: ServiceOption[] = [];
 let addOns: AddOnOption[] = [];
 let productSupplyOptions: ProductSupplyOption[] = [];
@@ -374,10 +378,10 @@ function serviceDisplayName(s: ServiceOption): string {
  * One client option per duration. Where a duration existed at two crew
  * sizes (3 h: 1 cleaner $110 / 2 cleaners $200 Basic), the client sees the
  * duration once at the existing 1-cleaner price; dispatch decides crew.
- * 2 h and 4 h keep their existing catalogue prices unchanged.
+ * Matt 2026-12-19 removed the 2-hour Basic/Deep choice: 3 h and 4 h only.
  */
 function clientServiceOptions(familyId: string): ServiceOption[] {
-  const list = services.filter((x) => x.categoryId === familyId);
+  const list = services.filter((x) => x.categoryId === familyId && (x.appointmentDurationMinutes ?? 0) >= 180);
   if (familyId !== 'cat_basic' && familyId !== 'cat_deep') return list;
   const byDuration = new Map<number, ServiceOption>();
   for (const opt of list) {
@@ -1189,18 +1193,27 @@ function renderConfirmation(b: Booking): void {
     [t('confirm.total'), formatMoney(b.grandTotalCents, locale)],
     [t('confirm.payment'), paid ? t('confirm.paid') : t('confirm.payLater')],
   ];
+  const dashboardCopy = locale === 'fr'
+    ? { saved: 'Votre réservation est enregistrée dans votre tableau de bord R2NETTE.', manage: 'Gérer ma réservation', dashboard: 'Ouvrir mon tableau de bord', next: 'Prochaine étape : suivez votre équipe, déplacez ou annulez la visite, payez et retrouvez vos adresses au même endroit.' }
+    : locale === 'es'
+      ? { saved: 'Su reserva está guardada en su panel R2NETTE.', manage: 'Gestionar mi reserva', dashboard: 'Abrir mi panel', next: 'Siguiente paso: siga su equipo, cambie o cancele la visita, pague y encuentre sus direcciones en un solo lugar.' }
+      : { saved: 'Your booking is saved in your R2NETTE dashboard.', manage: 'Manage my booking', dashboard: 'Open my dashboard', next: 'Next: track your crew, reschedule or cancel, pay, and find your addresses in one place.' };
   box.innerHTML = `<div class="confirm">
-      <div class="ctop"><div class="ctick">✓</div>
+      <div class="ctop">
+        <img class="confirm-logo" src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE">
+        <div class="ctick">✓</div>
         <h2>${esc(t('confirm.title'))}</h2>
-        <p>${esc(t('confirm.sub'))}</p>
+        <p>${esc(dashboardCopy.saved)}</p>
         <div class="cnum">${esc(b.bookingNumber)}</div></div>
       ${rows.map(([k, v]) => `<div class="crow"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
       ${paymentChoice === 'interac' && !paid ? `<div class="note" style="margin-top:14px"><strong>${esc(t('pay.interac'))} — ${formatMoney(b.grandTotalCents, locale)}</strong><br>${esc(t('pay.interacAfter'))} <b>${esc(b.bookingNumber)}</b></div>` : ''}
     </div>
+    <div class="confirm-next"><strong>${esc(dashboardCopy.dashboard)}</strong><span>${esc(dashboardCopy.next)}</span></div>
     <div class="conf-actions">
+      <a class="btn btn-primary confirm-manage" href="/account?booking=${encodeURIComponent(b.id)}">${esc(dashboardCopy.manage)}</a>
       <button class="btn btn-ghost" data-action="download-ics">${esc(t('confirm.calendar'))}</button>
       <a class="btn btn-ghost" href="tel:+15144448578">${esc(t('confirm.call'))}</a>
-      <button class="btn btn-primary" data-action="book-another">${esc(t('confirm.another'))}</button>
+      <button class="btn btn-ghost" data-action="book-another">${esc(t('confirm.another'))}</button>
     </div>`;
   // Once booked, the live price panel and sticky bar have no job left.
   const sticky = $('sticky');
@@ -1388,10 +1401,16 @@ async function loadReviews(): Promise<void> {
 
 type PromoLang = 'fr' | 'en' | 'es';
 let promoLang: PromoLang = 'en';
+let promoSoundOn = false;
+const PROMO15_VIDEO: Record<PromoLang, string> = {
+  fr: '/assets/video/promo15-fr.mp4',
+  en: '/assets/video/promo15-en.mp4',
+  es: '/assets/video/promo15-es.mp4',
+};
 const PROMO15_TEXT: Record<PromoLang, Record<string, string>> = {
-  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, non cumulable avec les autres offres.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15', caption: 'Une maison propre, sans effort.', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
-  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15', caption: 'A clean home, effortlessly.', phone: 'For more information, contact us by phone:' },
-  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, no acumulable con otras ofertas.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15', caption: 'Un hogar limpio, sin esfuerzo.', phone: 'Para más información, contáctenos por teléfono:' },
+  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, le rabais de fréquence s\'applique en plus.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15', caption: 'Une maison propre, sans effort.', sound: 'Écouter', mute: 'Couper le son', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
+  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, your frequency discount still applies on top.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15', caption: 'A clean home, effortlessly.', sound: 'Listen', mute: 'Mute', phone: 'For more information, contact us by phone:' },
+  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, su descuento por frecuencia se aplica además.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15', caption: 'Un hogar limpio, sin esfuerzo.', sound: 'Escuchar', mute: 'Silenciar', phone: 'Para más información, contáctenos por teléfono:' },
 };
 function applyPromoLang(lang: PromoLang): void {
   promoLang = lang;
@@ -1403,6 +1422,24 @@ function applyPromoLang(lang: PromoLang): void {
   set('promo15Caption', tx.caption!); set('promo15PhoneText', tx.phone!);
   document.querySelectorAll<HTMLElement>('[data-action="promo15-lang"]').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  // Three different speaking videos (Matt 2026-12-19): switching language
+  // swaps the actual file and spoken voice, not only captions/text.
+  const video = $('promo15Video') as HTMLVideoElement | null;
+  const sound = $('promo15Sound') as HTMLButtonElement | null;
+  if (sound) {
+    sound.textContent = promoSoundOn ? `🔊 ${tx.mute}` : `🔊 ${tx.sound}`;
+    sound.setAttribute('aria-pressed', String(promoSoundOn));
+  }
+  if (video) {
+    const nextSrc = PROMO15_VIDEO[lang];
+    const dlg = $('promo15') as HTMLDialogElement | null;
+    if (!video.src.endsWith(nextSrc)) {
+      video.src = nextSrc;
+      video.load();
+    }
+    video.muted = !promoSoundOn;
+    if (dlg?.open) void video.play().catch(() => { /* poster remains */ });
+  }
 }
 
 function maybeShowPromo15(): void {
@@ -1426,11 +1463,17 @@ function maybeShowPromo15(): void {
   applyPromoLang(locale);
   dlg.showModal();
   const video = dlg.querySelector<HTMLVideoElement>('video');
-  if (video) void video.play().catch(() => { /* poster remains */ });
+  if (video) {
+    // Browsers block audible autoplay: start muted, one obvious tap on
+    // Listen restarts the same language video with its voice.
+    video.muted = !promoSoundOn;
+    void video.play().catch(() => { /* poster remains */ });
+  }
 }
 
 function closePromo15(done: boolean): void {
   const dlg = $('promo15') as HTMLDialogElement | null;
+  dlg?.querySelector<HTMLVideoElement>('video')?.pause();
   if (dlg?.open) dlg.close();
   if (done) {
     try { sessionStorage.setItem(PROMO15_KEY + '_seen', '1'); } catch { /* ignore */ }
@@ -2043,6 +2086,16 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   'promo15-submit': () => { void submitPromo15(); },
   'promo15-close': () => { closePromo15(true); },
   'promo15-lang': (el) => { const l = el.dataset.lang as PromoLang; applyPromoLang(l); locale = l; persistLocale(locale); applyLocale(); },
+  'promo15-sound': () => {
+    promoSoundOn = !promoSoundOn;
+    const video = $('promo15Video') as HTMLVideoElement | null;
+    if (video) {
+      video.muted = !promoSoundOn;
+      if (promoSoundOn) video.currentTime = 0;
+      void video.play().catch(() => { /* poster remains */ });
+    }
+    applyPromoLang(promoLang);
+  },
 
   'pick-payment': (el) => {
     paymentChoice = el.dataset.payment === 'interac' ? 'interac' : 'card';

@@ -238,8 +238,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     },
   });
 
-  if (firstVisitResolution.winner) {
-    const w = firstVisitResolution.winner;
+  for (const w of firstVisitResolution.appliedCandidates) {
     const isFrequency = w.source.endsWith('_FREQUENCY');
     lines.push({
       type: isFrequency ? QuoteLineType.FREQUENCY_DISCOUNT : QuoteLineType.PROMOTION_DISCOUNT,
@@ -387,7 +386,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
       ? {
           id: firstVisitResolution.appliedPromotion.id,
           code: firstVisitResolution.appliedPromotion.code,
-          amountCents: firstVisitResolution.discountCents,
+          amountCents: firstVisitResolution.promotionDiscountCents,
         }
       : null,
     taxRates: tables.taxRules

@@ -16,9 +16,9 @@ export function gpsLinks(address:string):{google:string;waze:string;apple:string
 function directions(address:string){const links=gpsLinks(address);return Object.entries(links).map(([label,url])=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label==='google'?'Google Maps':label==='waze'?'Waze':'Apple Plans'}</a>`).join(' · ');}
 export function setupAccountExperience(locale=detectLocale()):void{
  const fr=locale==='fr',say=(a:string,b:string)=>fr?a:b;
- const upcoming=document.getElementById('upcoming');if(!upcoming)return;
+ const upcoming=document.getElementById('calendar')??document.getElementById('upcoming');if(!upcoming)return;
  let root=document.getElementById('customerCalendar');
- if(!root){root=document.createElement('section');root.id='customerCalendar';root.className='section';upcoming.before(root);}
+ if(!root){root=document.createElement('section');root.id='customerCalendar';root.className='section';upcoming.append(root);}else if(root.parentElement!==upcoming){upcoming.append(root);}
  root.innerHTML=`<h2>${say('Mon calendrier','My calendar')}</h2><div class="card"><div class="acts">${(['day','week','month','agenda'] as View[]).map((mode,i)=>`<button class="btn btn-ghost" type="button" data-calendar-view="${mode}" aria-pressed="${view===mode}">${[say('Jour','Day'),say('Semaine','Week'),say('Mois','Month'),say('Compact','Agenda')][i]}</button>`).join('')}</div><div class="acts"><button type="button" class="btn btn-ghost" data-calendar-move="-1" aria-label="${say('Période précédente','Previous period')}">←</button><label>${say('Date','Date')} <input type="date" id="calendarAnchor" value="${anchor}"></label><button type="button" class="btn btn-ghost" data-calendar-move="1" aria-label="${say('Période suivante','Next period')}">→</button><a class="btn btn-primary" href="/#book">${say('Réserver','Book a visit')}</a></div><div id="calendarEvents" aria-live="polite"></div></div>`;
  root.onclick=e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-calendar-view],[data-calendar-move],[data-calendar-day]');if(!el)return;
  if(el.dataset.calendarView)view=el.dataset.calendarView as View;
