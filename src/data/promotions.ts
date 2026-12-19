@@ -3,8 +3,8 @@ import { PromotionFamily, PromotionType, type Promotion } from '../domain/types.
 
 /**
  * The two new-customer offers share the NEW_CUSTOMER family, which carries a
- * lifetime limit of 1 per customer. Redeeming the $15 Basic offer makes the
- * $20 Deep offer ineligible forever, and vice versa.
+ * lifetime limit of 1 per customer. The offer is $15 off the first service (Matt 2026-12-18 21:46:
+ * no $20 offer was ever approved). One redemption per customer, ever.
  */
 export const PROMOTIONS: Promotion[] = [
   {
@@ -28,9 +28,9 @@ export const PROMOTIONS: Promotion[] = [
   {
     id: 'promo_new_deep',
     code: 'NEW_CUSTOMER_DEEP',
-    name: { en: 'New customer — $20 off Deep', fr: 'Nouveau client — 20 $ de rabais' },
+    name: { en: 'New customer — $15 off Deep', fr: 'Nouveau client — 15 $ de rabais' },
     type: PromotionType.FIXED,
-    amountCents: dollars(20),
+    amountCents: dollars(15),
     rate: null,
     family: PromotionFamily.NEW_CUSTOMER,
     lifetimeMaxUsagePerCustomer: 1,
@@ -41,19 +41,19 @@ export const PROMOTIONS: Promotion[] = [
     stackable: false,
     active: true,
     ownerReviewRequired: false,
-    description: '$20 off the first eligible Deep cleaning.',
+    description: '$15 off the first eligible Deep cleaning.',
   },
   {
-    // Email-signup welcome offer (owner request 2026-12-18): -15% on the
+    // Email-signup welcome offer (Matt 2026-12-18 21:46): fixed $15 off the
     // first booking, only when the signup code is presented. Never stacks:
     // BEST_SINGLE_DISCOUNT keeps the single largest discount (frequency,
     // new-customer fixed amount, or this one).
     id: 'promo_email_signup_15',
     code: 'BIENVENUE15',
-    name: { en: 'Email signup — 15% off first booking', fr: 'Inscription courriel — 15 % sur la première réservation' },
-    type: PromotionType.PERCENT,
-    amountCents: null,
-    rate: percent(15),
+    name: { en: 'Email signup — $15 off first service', fr: 'Inscription courriel — 15 $ sur le premier service' },
+    type: PromotionType.FIXED,
+    amountCents: dollars(15),
+    rate: null,
     family: PromotionFamily.EMAIL_SIGNUP,
     lifetimeMaxUsagePerCustomer: 1,
     firstBookingOnly: true,
@@ -64,7 +64,7 @@ export const PROMOTIONS: Promotion[] = [
     requiresCode: true,
     active: true,
     ownerReviewRequired: false,
-    description: '15% off the base cleaning on the first booking for email subscribers presenting code BIENVENUE15. Does not stack with other discounts.',
+    description: '$15 off the first service for email subscribers presenting code BIENVENUE15. Once per customer. Does not stack with other discounts.',
   },
   {
     id: 'promo_legacy_vip',

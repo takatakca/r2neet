@@ -778,4 +778,61 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain('document.body.append(dlg)');
     expect(main).toContain('setTimeout(maybeShowPromo15, 3000)');
   });
+
+  it('mobile polish 20:03: scroll-fade pill, day contrast, FR families, exact total', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const consent = readFileSync(new URL('../web/src/lib/consent.css', import.meta.url), 'utf8');
+    // Help pill + cookie tab fade while scrolling, return at rest.
+    expect(main).toContain("classList.add('is-scrolling')");
+    expect(html).toContain('body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0');
+    expect(consent).toContain('.privacy-manage{transition:opacity');
+    // Selected day chip: white text on blue.
+    expect(html).toContain('.day[aria-pressed="true"] .w,.day[aria-pressed="true"] .d{color:#fff}');
+    // FR: render() re-renders families/durations so no English labels remain.
+    expect(main).toContain("if (shown.has('service')) renderFamilies();");
+    // Exact total immediately, no rolling intermediate total.
+    expect(main).not.toContain('countMoney');
+    expect(main).toContain('tot.textContent = formatMoney(quote.grandTotalCents, locale)');
+    // Promo15: first visit once, refusal remembered.
+    expect(main).toContain("localStorage.getItem(PROMO15_KEY + '_done')");
+    expect(main).toContain("localStorage.setItem(PROMO15_KEY + '_done', '1')");
+  });
+  it('compact booking menu 21:44: small menu, 46px completed rows, X close', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    expect(html).toContain('Compact booking menu (Matt 2026-12-18 21:44)');
+    expect(html).toContain('.booking-dialog .step-summary{min-height:46px;height:46px');
+    expect(html).toContain('aria-label="Close / Fermer"');
+    expect(html).toContain('.booking-dialog .booking-summary-mobile{flex-wrap:wrap');
+  });
+  it('one question per screen 21:46: slide, thin progress, back arrow, no stack', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    expect(main).toContain('const shown = new Set([S.step]);');
+    expect(main).toContain("slideDir === 'back' ? 'slide-back' : 'slide-fwd'");
+    expect(html).toContain('@keyframes slideFwd');
+    expect(html).toContain('id="headerBack" data-action="back"');
+    expect(html).toContain('.booking-dialog .phase{flex:1 1 0;height:4px');
+  });
+  it('coupon 21:46: $15 fixed, real photo, FR/EN/ES selector, no $20', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(html).toContain('videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4');
+    expect(html).toContain('autoplay muted loop playsinline');
+    expect(html).toContain('data-lang="es"');
+    expect(html).toContain('−15 $');
+    expect(main).toContain('15 $ de descuento en su primer servicio');
+    expect(html).not.toContain('Up to $20');
+  });
+  it('coupon 21:51: FR/EN/ES video versions, phone line, ES menu', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const i18n = readFileSync(new URL('../web/src/i18n/index.ts', import.meta.url), 'utf8');
+    expect(main).toContain("Pour plus d'informations, contactez-nous par téléphone");
+    expect(main).toContain('Para más información, contáctenos por teléfono');
+    expect(main).toContain('For more information, contact us by phone');
+    expect(html).toContain('tel:+15144448578');
+    expect(i18n).toContain("export type Locale = 'en' | 'fr' | 'es';");
+    expect(i18n).toContain("'service.title': '¿Qué tipo de limpieza?'");
+  });
 });

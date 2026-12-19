@@ -176,8 +176,7 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
 
   /* ---------------- promotions ----------------
    * Both new-customer promotions share the NEW_CUSTOMER family with a
-   * lifetime limit of 1, so a customer cannot collect $15 on Basic and $20
-   * on Deep. The legacy VIP promotion is seeded disabled pending owner
+   * lifetime limit of 1, so a customer cannot collect $15 twice. Matt 2026-12-18 21:46: $15 first service, no $20 offer. The legacy VIP promotion is seeded disabled pending owner
    * review — it is preserved, never silently activated.
    */
   const promos = [
@@ -193,8 +192,8 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
     {
       id: 'promo_new_deep',
       code: 'NEW_CUSTOMER_DEEP',
-      label: 'New customer — $20 off Deep',
-      amountCents: 2000,
+      label: 'New customer — $15 off Deep',
+      amountCents: 1500,
       categoryId: 'cat_deep',
       active: true,
       ownerReviewRequired: false,
@@ -202,8 +201,8 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
     {
       id: 'promo_email_signup_15',
       code: 'BIENVENUE15',
-      label: 'Email signup — 15% off first booking',
-      amountCents: null,
+      label: 'Email signup — $15 off first service',
+      amountCents: 1500,
       categoryId: null,
       active: true,
       ownerReviewRequired: false,
@@ -225,9 +224,9 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
         id: p.id,
         code: p.code,
         label: p.label,
-        type: p.id === 'promo_email_signup_15' ? 'PERCENT' : 'FIXED',
+        type: 'FIXED',
         amountCents: p.amountCents,
-        percentMicro: p.id === 'promo_email_signup_15' ? 15_000_000 : null,
+        percentMicro: null,
         family: p.id === 'promo_legacy_vip' ? null : p.id === 'promo_email_signup_15' ? 'EMAIL_SIGNUP' : 'NEW_CUSTOMER',
         lifetimeMaxPerCustomer: p.id === 'promo_legacy_vip' ? null : 1,
         categoryId: p.categoryId,

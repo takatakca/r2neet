@@ -202,7 +202,7 @@ describe('TEST 12 — New customer Basic promotion', () => {
 });
 
 describe('TEST 13 — New customer Deep promotion', () => {
-  it('applies $20 off for an eligible new customer', () => {
+  it('applies $15 off for an eligible new customer (no $20 offer, Matt 21:46)', () => {
     const q = createQuote({
       serviceOptionId: DEEP_1x3,
       frequency: CleaningFrequency.ONE_TIME,
@@ -210,7 +210,7 @@ describe('TEST 13 — New customer Deep promotion', () => {
       eligibility: { customerId: 'new2', familyRedemptions: {}, hasCompletedBooking: false },
     });
     expect(q.firstVisit.appliedDiscount!.source).toBe('NEW_CUSTOMER_DEEP');
-    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(2000);
+    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(1500);
   });
 });
 
@@ -478,7 +478,7 @@ describe('TEST 31 — Non-stackable: promo beats the monthly discount', () => {
 });
 
 describe('TEST 32 — New-customer lifetime limit across Basic and Deep', () => {
-  it('makes the $20 Deep offer ineligible after the $15 Basic is redeemed', () => {
+  it('makes the $15 Deep offer ineligible after the $15 Basic is redeemed', () => {
     const basicPromo = PROMOTIONS.find((p) => p.code === 'NEW_CUSTOMER_BASIC')!;
     let eligibility: CustomerEligibility = {
       customerId: 'life1',
@@ -767,7 +767,7 @@ describe('Guard — discount resolution is pure', () => {
   });
 });
 
-describe('Email signup -15% (BIENVENUE15, owner request 2026-12-18)', () => {
+describe('Email signup $15 fixed (BIENVENUE15, Matt 2026-12-18 21:46)', () => {
   const base = {
     serviceOptionId: BASIC_1x3,
     frequency: CleaningFrequency.ONE_TIME,
@@ -778,12 +778,11 @@ describe('Email signup -15% (BIENVENUE15, owner request 2026-12-18)', () => {
     const q = createQuote({ ...base });
     expect(q.firstVisit.appliedDiscount?.source).not.toBe('BIENVENUE15');
   });
-  it('applies 15% of the base service when the code is presented, best single discount', () => {
+  it('applies fixed $15 when the code is presented, best single discount, never stacks', () => {
     const q = createQuote({ ...base, promotionCode: 'BIENVENUE15' });
-    // 15% of $110 = $16.50, beating the $15 new-customer fixed offer; never both.
-    expect(q.firstVisit.appliedDiscount?.source).toBe('BIENVENUE15');
-    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1650);
-    expect(q.firstVisit.discountedServiceCents).toBe(11000 - 1650);
+    // Fixed $15, same as the new-customer offer; best single discount, never both.
+    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1500);
+    expect(q.firstVisit.discountedServiceCents).toBe(11000 - 1500);
   });
   it('never stacks with the weekly frequency discount (25% wins alone)', () => {
     const q = createQuote({
@@ -833,7 +832,7 @@ describe('Second employee checkbox (Matt 2026-12-18 18:02/18:03)', () => {
       promotionCode: 'BIENVENUE15',
     });
     expect(q.firstVisit.baseServiceCents).toBe(11000);
-    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1650);
+    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1500);
   });
   it('rejected outside Basic/Deep', () => {
     expect(() =>
