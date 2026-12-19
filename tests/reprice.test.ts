@@ -95,7 +95,7 @@ d('quote revalidation', () => {
       .send({
         serviceOptionId,
         frequency,
-        productSupplyOption: 'CLIENT_SUPPLIED',
+        productSupplyOption: 'R2NETTE_BASIC',
         distanceKm: 12,
       });
     return res.body.quote;
@@ -112,16 +112,14 @@ d('quote revalidation', () => {
     expect(res.body.grandTotalCents).toBe(q.grandTotalCents);
   });
 
-  it('WEEKLY: frequency + welcome offer stack, so losing the offer reprices', async () => {
-    // Basic $110 weekly: 25% = $27.50 and the $15 welcome offer both apply
-    // on the first visit, so losing the offer must trigger a reprice.
+  it('WEEKLY: losing the $12 products credit reprices by $13.80 with tax', async () => {
     const { cookie, customerId } = await login();
     const q = await quoteFor(cookie, 'WEEKLY');
     await claims.reserveAndRedeem({
       customerId,
-      promotionId: 'promo_new_basic',
+      promotionId: 'promo_first_products_12',
       promotionFamily: NEW_CUSTOMER_FAMILY,
-      amountCents: 1500,
+      amountCents: 1200,
       bookingId: 'earlier-booking',
     });
 
@@ -134,16 +132,16 @@ d('quote revalidation', () => {
     expect(res.body.reprice.newTotalCents).toBeGreaterThan(q.grandTotalCents);
   });
 
-  it('MONTHLY: an already-used welcome offer triggers a reprice with old and new totals', async () => {
+  it('MONTHLY: an already-used products credit triggers a reprice with old and new totals', async () => {
     const { cookie, customerId } = await login();
     const q = await quoteFor(cookie, 'MONTHLY');
 
     // The offer was consumed on an earlier booking.
     await claims.reserveAndRedeem({
       customerId,
-      promotionId: 'promo_new_basic',
+      promotionId: 'promo_first_products_12',
       promotionFamily: NEW_CUSTOMER_FAMILY,
-      amountCents: 1500,
+      amountCents: 1200,
       bookingId: 'earlier-booking',
     });
 
@@ -169,9 +167,9 @@ d('quote revalidation', () => {
     const q = await quoteFor(cookie, 'MONTHLY');
     await claims.reserveAndRedeem({
       customerId,
-      promotionId: 'promo_new_basic',
+      promotionId: 'promo_first_products_12',
       promotionFamily: NEW_CUSTOMER_FAMILY,
-      amountCents: 1500,
+      amountCents: 1200,
       bookingId: 'earlier',
     });
     const res = await request(app)
@@ -213,9 +211,9 @@ d('quote revalidation', () => {
 
     await claims.reserveAndRedeem({
       customerId,
-      promotionId: 'promo_new_basic',
+      promotionId: 'promo_first_products_12',
       promotionFamily: NEW_CUSTOMER_FAMILY,
-      amountCents: 1500,
+      amountCents: 1200,
       bookingId: 'earlier',
     });
 

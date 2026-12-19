@@ -175,34 +175,17 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
   result.transportationRules++;
 
   /* ---------------- promotions ----------------
-   * Both new-customer promotions share the NEW_CUSTOMER family with a
-   * lifetime limit of 1, so a customer cannot collect $15 twice. Matt 2026-12-18 21:46: $15 first service, no $20 offer. The legacy VIP promotion is seeded disabled pending owner
-   * review — it is preserved, never silently activated.
+   * Matt 2026-12-19 06:23: NO $15 / 15% signup discount. Only offer: first
+   * service R2NETTE supplies the cleaning products, $12 credit toward the
+   * products line ($13.80 with GST/QST), once per customer. Legacy VIP
+   * stays disabled pending owner review.
    */
   const promos = [
     {
-      id: 'promo_new_basic',
-      code: 'NEW_CUSTOMER_BASIC',
-      label: 'New customer — $15 off Basic',
-      amountCents: 1500,
-      categoryId: 'cat_basic',
-      active: true,
-      ownerReviewRequired: false,
-    },
-    {
-      id: 'promo_new_deep',
-      code: 'NEW_CUSTOMER_DEEP',
-      label: 'New customer — $15 off Deep',
-      amountCents: 1500,
-      categoryId: 'cat_deep',
-      active: true,
-      ownerReviewRequired: false,
-    },
-    {
-      id: 'promo_email_signup_15',
-      code: 'BIENVENUE15',
-      label: 'Email signup — $15 off first service',
-      amountCents: 1500,
+      id: 'promo_first_products_12',
+      code: 'BIENVENUE12',
+      label: 'First service — cleaning products supplied ($12 credit, $13.80 value taxes included)',
+      amountCents: 1200,
       categoryId: null,
       active: true,
       ownerReviewRequired: false,
@@ -227,7 +210,7 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
         type: 'FIXED',
         amountCents: p.amountCents,
         percentMicro: null,
-        family: p.id === 'promo_legacy_vip' ? null : p.id === 'promo_email_signup_15' ? 'EMAIL_SIGNUP' : 'NEW_CUSTOMER',
+        family: p.id === 'promo_legacy_vip' ? null : 'NEW_CUSTOMER',
         lifetimeMaxPerCustomer: p.id === 'promo_legacy_vip' ? null : 1,
         categoryId: p.categoryId,
         active: p.active,
@@ -242,6 +225,10 @@ export async function seed(prisma: PrismaClient): Promise<SeedResult> {
     });
     result.promotions++;
   }
+  await prisma.promotion.updateMany({
+    where: { id: { in: ['promo_new_basic', 'promo_new_deep', 'promo_email_signup_15'] } },
+    data: { active: false },
+  });
 
   /* ---------------- business phones ----------------
    * Only the number already published by R2NETTE. Nothing invented.

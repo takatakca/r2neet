@@ -666,9 +666,9 @@ d('concierge tools', () => {
       { serviceOptionId: 'svc_basic_2x3', frequency: 'WEEKLY', productSupplyOption: 'CLIENT_SUPPLIED', distanceKm: 12 },
       guest,
     )) as { authoritative: boolean; grandTotalCents: number };
-    // $200 − 25% weekly − $15 first service + $25 transport, plus GST/QST = $183.96
+    // $200 − 25% weekly + $25 transport, plus GST/QST = $201.21 (no $15 service promo)
     expect(res.authoritative).toBe(true);
-    expect(res.grandTotalCents).toBe(18396);
+    expect(res.grandTotalCents).toBe(20121);
   });
 
   it('returns only real slots from the scheduling engine', async () => {

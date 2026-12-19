@@ -87,7 +87,11 @@ const expandedSections = new Set<string>();
 let paymentChoice: 'card' | 'interac' = 'card';
 const PROMO15_KEY = 'r2n_promo15';
 function promo15Code(): string | null {
-  try { return localStorage.getItem(PROMO15_KEY + '_code'); } catch { return null; }
+  try {
+    const code = localStorage.getItem(PROMO15_KEY + '_code');
+    // Retired $15 code (Matt 2026-12-19): never send it again.
+    return code === 'BIENVENUE12' ? code : null;
+  } catch { return null; }
 }
 
 const STEPS = [
@@ -670,7 +674,7 @@ function renderProducts(): void {
       <span class="kit-media"><img class="kit-img${clientSupplied ? ' own' : ''}" src="${img}" alt="${esc(alt)}" loading="lazy" decoding="async">${clientSupplied ? `<span class="kit-noneed" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.5l13 13"/></svg>${esc(t('products.noNeed'))}</span>` : ''}</span>
       <span class="kit-b"><span class="kit-t">${esc(title)}</span>
       <span class="kit-d">${esc(detail)}</span>
-      <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span></span></button>`;
+      <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span>${clientSupplied ? '' : `<span class="kit-d">${esc(t('products.firstCredit'))}</span>`}</span></button>`;
   }).join('');
 }
 
@@ -870,7 +874,8 @@ function renderLedger(): void {
     <span class="v" id="ledgerTotal">${formatMoney(lastTotalCents, locale)}</span></div></div><div class="lf">`;
   h += `<div class="due"><span>${esc(t('checkout.dueToday'))}</span>
     <span class="mono">${paymentCfg?.paymentPolicy ? formatMoney(paymentCfg.amountDueNowCents ?? 0, locale) : '—'}</span></div>`;
-  const disc = quote.firstVisit?.appliedDiscount;
+  const savingsCents = -quote.lines.filter((l) => l.subtotalCents < 0).reduce((sum, l) => sum + l.subtotalCents, 0);
+  const disc = savingsCents > 0 ? { amountCents: savingsCents } : null;
   if (disc) h += `<div class="savepill">★ ${formatMoney(disc.amountCents, locale)}</div>`;
   if (quote.subsequentVisitPricingPreview) {
     h += `<div class="nextv"><b>${esc(t('ledger.laterVisits'))}:</b>
@@ -1327,12 +1332,13 @@ async function requestCallback(delay: 'NOW' | 'IN_FIVE_MINUTES'): Promise<void> 
 async function loadPromotions(): Promise<void> {
   try {
     const p = await api.publicPromotions();
-    if (p.maxAmountCents === null || p.maxAmountCents <= 0) return;
+    if (p.maxValueWithTaxCents === null || p.maxValueWithTaxCents <= 0) return;
     const card = $('promoCard');
     const value = $('promoValue');
     if (!card || !value) return;
     card.hidden = false;
-    const target = p.maxAmountCents;
+    // Hero shows the tax-included value: $12 + GST/QST = $13.80.
+    const target = p.maxValueWithTaxCents;
     // Whole dollars at display size; cents only if the offer actually has them.
     const show = (cents: number) =>
       cents % 100 === 0 ? `$${Math.round(cents / 100)}` : formatMoney(cents, locale);
@@ -1390,7 +1396,7 @@ async function loadReviews(): Promise<void> {
 
 
 /* ------------------------------------------------------------------ */
-/* email signup popup: $15 off first service, once, never blocking     */
+/* email signup popup: first-service products supplied, $12 credit    */
 /* ------------------------------------------------------------------ */
 
 // Opening pop-up (Matt 2026-12-18): shown on every new visit until the
@@ -1403,20 +1409,20 @@ type PromoLang = 'fr' | 'en' | 'es';
 let promoLang: PromoLang = 'en';
 let promoSoundOn = false;
 const PROMO15_VIDEO: Record<PromoLang, string> = {
-  fr: '/assets/video/promo15-fr.mp4',
-  en: '/assets/video/promo15-en.mp4',
-  es: '/assets/video/promo15-es.mp4',
+  fr: '/assets/video/promo12-fr.mp4',
+  en: '/assets/video/promo12-en.mp4',
+  es: '/assets/video/promo12-es.mp4',
 };
 const PROMO15_TEXT: Record<PromoLang, Record<string, string>> = {
-  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, le rabais de fréquence s\'applique en plus.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15', caption: 'Une maison propre, sans effort.', sound: 'Écouter', mute: 'Couper le son', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
-  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, your frequency discount still applies on top.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15', caption: 'A clean home, effortlessly.', sound: 'Listen', mute: 'Mute', phone: 'For more information, contact us by phone:' },
-  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, su descuento por frecuencia se aplica además.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15', caption: 'Un hogar limpio, sin esfuerzo.', sound: 'Escuchar', mute: 'Silenciar', phone: 'Para más información, contáctenos por teléfono:' },
+  fr: { badge: 'Valeur de 13,80 $', title: 'Premier service : nous fournissons les produits de nettoyage', sub: 'Inscrivez-vous par courriel et nous appliquons un crédit de 12 $ sur les produits de nettoyage à votre premier service — une valeur de 13,80 $ taxes incluses. Une fois par client.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon crédit produits de 12 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: 'Crédit produits de 12 $ appliqué — valeur de 13,80 $, taxes incluses', caption: 'Premier service : produits fournis.', sound: 'Écouter', mute: 'Couper le son', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
+  en: { badge: '$13.80 value', title: 'First service: we supply the cleaning products', sub: 'Join by email and we apply a $12 credit toward cleaning products on your first service — a $13.80 value with GST/QST included. Once per customer.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $12 products credit', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$12 products credit applied — $13.80 value, taxes included', caption: 'First service: products supplied.', sound: 'Listen', mute: 'Mute', phone: 'For more information, contact us by phone:' },
+  es: { badge: 'Valor de 13,80 $', title: 'Primera limpieza: suministramos los productos de limpieza', sub: 'Regístrese por correo electrónico y aplicamos un crédito de 12 $ en productos de limpieza en su primera limpieza — un valor de 13,80 $ impuestos incluidos. Una vez por cliente.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mi crédito de productos de 12 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: 'Crédito de productos de 12 $ aplicado — valor de 13,80 $, impuestos incluidos', caption: 'Primera limpieza: productos suministrados.', sound: 'Escuchar', mute: 'Silenciar', phone: 'Para más información, contáctenos por teléfono:' },
 };
 function applyPromoLang(lang: PromoLang): void {
   promoLang = lang;
   const tx = PROMO15_TEXT[lang];
   const set = (id: string, v: string) => { const el = $(id); if (el) el.textContent = v; };
-  set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
+  set('promo15Badge', tx.badge!); set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
   set('promo15EmailLabel', tx.email!); set('promo15ConsentText', tx.consent!);
   set('promo15Cta', tx.cta!); set('promo15No', tx.no!);
   set('promo15Caption', tx.caption!); set('promo15PhoneText', tx.phone!);
@@ -2569,7 +2575,7 @@ export async function boot(): Promise<void> {
   setupInstallExperience();
   setBoot('BOOTING');
   applyLocale();
-  // The $15 first-visit pop-up must not depend on the catalogue loading.
+  // The first-service products pop-up must not depend on the catalogue loading.
   setTimeout(maybeShowPromo15, 2500);
 
   try {

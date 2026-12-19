@@ -19,7 +19,7 @@ import {
 import { BUSINESS_CONFIG, FREQUENCY_RULES, TAX_RULES, TRANSPORTATION_RULE } from '../data/config.js';
 import { getAddOn, getService, PRODUCT_OPTIONS } from '../data/catalogue.js';
 import { PROMOTIONS } from '../data/promotions.js';
-import { GUEST, resolveDiscount, type CustomerEligibility } from './discounts.js';
+import { GUEST, resolveDiscount, resolveProductsCredit, type CustomerEligibility } from './discounts.js';
 import { calculateTax } from './tax.js';
 
 /**
@@ -269,8 +269,11 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     });
   }
 
-  // Products — per visit, never discounted.
+  // Products — per visit. First service: R2NETTE supplies the products with
+  // a $12 credit toward this line ($13.80 value with GST/QST, Matt
+  // 2026-12-19 06:23). No $15 / 15% discount on the cleaning itself.
   let productOption = null;
+  let productsCredit = { promotion: null as Promotion | null, amountCents: 0, provisional: false };
   if (productSelection) {
     productOption = PRODUCT_OPTIONS[productSelection];
     lines.push({
@@ -284,6 +287,26 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
       discountEligible: false,
       meta: { jobSheetLabel: productOption.jobSheetLabel },
     });
+    productsCredit = resolveProductsCredit({
+      service,
+      promotions: activePromotions,
+      eligibility,
+      productChargeCents: productOption.amountCents,
+      couponCode: request.promotionCode,
+    });
+    if (productsCredit.promotion && productsCredit.amountCents > 0) {
+      lines.push({
+        type: QuoteLineType.PROMOTION_DISCOUNT,
+        code: productsCredit.promotion.code,
+        description: productsCredit.promotion.name.en,
+        quantity: 1,
+        unitAmountCents: -productsCredit.amountCents,
+        subtotalCents: -productsCredit.amountCents,
+        taxable: productOption.taxable,
+        discountEligible: false,
+        meta: { appliedTo: 'cleaning products', valueWithTaxCents: 1380 },
+      });
+    }
   }
 
   // Transportation — ONE per visit even with two cleaners. Taxable.
@@ -358,7 +381,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
   const grandTotalCents = subtotalBeforeTaxCents + taxResult.taxTotalCents;
 
   const warningCodes: WarningCode[] = [];
-  if (firstVisitResolution.provisional) {
+  if (firstVisitResolution.provisional || productsCredit.provisional) {
     warningCodes.push(WarningCode.NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED);
   }
   if (service.migrationReviewNote) {
@@ -382,13 +405,19 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
           amountCents: extraCleanerRateCents(service.categoryId) * durationHours,
         }
       : null,
-    promotionApplied: firstVisitResolution.appliedPromotion
+    promotionApplied: productsCredit.promotion
       ? {
-          id: firstVisitResolution.appliedPromotion.id,
-          code: firstVisitResolution.appliedPromotion.code,
-          amountCents: firstVisitResolution.promotionDiscountCents,
+          id: productsCredit.promotion.id,
+          code: productsCredit.promotion.code,
+          amountCents: productsCredit.amountCents,
         }
-      : null,
+      : firstVisitResolution.appliedPromotion
+        ? {
+            id: firstVisitResolution.appliedPromotion.id,
+            code: firstVisitResolution.appliedPromotion.code,
+            amountCents: firstVisitResolution.promotionDiscountCents,
+          }
+        : null,
     taxRates: tables.taxRules
       .filter((r) => r.active)
       .map((r) => ({ code: r.code, rate: r.rate, compounding: r.compounding })),
@@ -427,7 +456,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     taxTotalCents: taxResult.taxTotalCents,
     grandTotalCents,
 
-    firstVisit: toVisitPricing(firstVisitResolution, firstVisitResolution.provisional),
+    firstVisit: toVisitPricing(firstVisitResolution, firstVisitResolution.provisional || productsCredit.provisional),
     // Always present for recurring quotes, even when identical to firstVisit.
     subsequentVisitPricingPreview: subsequentResolution
       ? toVisitPricing(subsequentResolution, false)

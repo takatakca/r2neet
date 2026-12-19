@@ -837,17 +837,19 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(html).toContain('id="headerBack" data-action="back"');
     expect(html).toContain('.booking-dialog .phase{flex:1 1 0;height:4px');
   });
-  it('coupon 21:46: $15 fixed, real photo, FR/EN/ES selector, no $20', () => {
+  it('coupon 06:23: first-service products supplied $12 credit = $13.80 with tax, FR/EN/ES, no $15/$20', () => {
     const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
     const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
-    expect(html).toContain('/assets/video/promo15-en.mp4');
+    expect(html).toContain('/assets/video/promo12-en.mp4');
     expect(html).toContain('autoplay muted playsinline');
-    expect(main).toContain("fr: '/assets/video/promo15-fr.mp4'");
-    expect(main).toContain("es: '/assets/video/promo15-es.mp4'");
+    expect(main).toContain("fr: '/assets/video/promo12-fr.mp4'");
+    expect(main).toContain("es: '/assets/video/promo12-es.mp4'");
     expect(html).toContain('data-action="promo15-sound"');
     expect(html).toContain('data-lang="es"');
-    expect(html).toContain('−15 $');
-    expect(main).toContain('15 $ de descuento en su primer servicio');
+    expect(html).toContain('$13.80 value');
+    expect(main).toContain('Primera limpieza: suministramos los productos de limpieza');
+    expect(main).not.toContain('BIENVENUE15');
+    expect(html).not.toContain('$15 off');
     expect(html).not.toContain('Up to $20');
   });
   it('coupon 21:51: FR/EN/ES video versions, phone line, ES menu', () => {
@@ -867,9 +869,9 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
     const accountHtml = readFileSync(new URL('../web/account.html', import.meta.url), 'utf8');
     const account = readFileSync(new URL('../web/src/lib/account.ts', import.meta.url), 'utf8');
-    expect(main).toContain("fr: '/assets/video/promo15-fr.mp4'");
-    expect(main).toContain("en: '/assets/video/promo15-en.mp4'");
-    expect(main).toContain("es: '/assets/video/promo15-es.mp4'");
+    expect(main).toContain("fr: '/assets/video/promo12-fr.mp4'");
+    expect(main).toContain("en: '/assets/video/promo12-en.mp4'");
+    expect(main).toContain("es: '/assets/video/promo12-es.mp4'");
     expect(main).toContain("'promo15-sound'");
     expect(main).toContain("(x.appointmentDurationMinutes ?? 0) >= 180");
     expect(main).toContain("S.serviceOptionId = 'svc_basic_1x3'");

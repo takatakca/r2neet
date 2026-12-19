@@ -12,12 +12,12 @@ import {
  * Discount resolution.
  *
  * Policy (Matt 2026-12-19): the recurring-frequency discount ALWAYS applies
- * visibly — Monthly is 10% cheaper than One time — and the best eligible
- * promotion stacks on top of it. Promotions never stack with each other.
- * Losing promotion candidates are recorded on the quote so the decision is
- * auditable, and a limited promotion is NEVER marked used unless it won.
+ * visibly — Monthly is 10% cheaper than One time. There is NO $15 / 15%
+ * signup discount on the cleaning. The only first-service offer is a $12
+ * credit toward cleaning products ($13.80 with GST/QST), resolved
+ * separately by resolveProductsCredit() against the products line.
  *
- * Discounts apply to the base cleaning service line only — never to products,
+ * Service discounts apply to the base cleaning line only — never to
  * transportation, mileage, add-ons or tax.
  */
 
@@ -144,10 +144,12 @@ export function resolveDiscount(params: {
       label: promo.name.en,
       type: promo.type,
       rate: promo.rate,
-      amountCents: promotionValue(promo, baseServiceCents),
-      eligible,
+      amountCents: promo.appliesToProducts ? 0 : promotionValue(promo, baseServiceCents),
+      eligible: promo.appliesToProducts ? false : eligible,
       applied: false,
-      reason,
+      reason: promo.appliesToProducts
+        ? 'cleaning-products credit — applies to the products line, never the service'
+        : reason,
     });
   }
 
@@ -169,7 +171,7 @@ export function resolveDiscount(params: {
     amountCents: discountCents,
     eligible: true,
     applied: true,
-    reason: 'frequency discount plus best promotion (Matt 2026-12-19)',
+    reason: 'frequency discount plus best service promotion',
   };
   const appliedPromotion =
     promotionWinner === null ? null : (promotions.find((p) => p.code === promotionWinner!.source) ?? null);
@@ -183,6 +185,42 @@ export function resolveDiscount(params: {
     appliedCandidates: applied,
     promotionDiscountCents: promotionWinner?.amountCents ?? 0,
   };
+}
+
+
+export interface ProductsCreditResolution {
+  promotion: Promotion | null;
+  /** Credit against the products line, pre-tax cents. */
+  amountCents: Cents;
+  provisional: boolean;
+}
+
+/**
+ * First-service cleaning-products credit (Matt 2026-12-19 06:23): $12 toward
+ * the products line when R2NETTE supplies the products on the first service.
+ * $12 + GST/QST is a $13.80 value in the total. No credit (and no
+ * redemption) when the client supplies their own products.
+ */
+export function resolveProductsCredit(params: {
+  service: ServiceOption;
+  promotions: Promotion[];
+  eligibility: CustomerEligibility;
+  productChargeCents: Cents;
+  couponCode?: string | null;
+}): ProductsCreditResolution {
+  const none: ProductsCreditResolution = { promotion: null, amountCents: 0, provisional: false };
+  if (params.productChargeCents <= 0) return none;
+  for (const promo of params.promotions) {
+    if (!promo.appliesToProducts) continue;
+    const { eligible } = promotionEligible(promo, params.service, params.eligibility, params.couponCode);
+    if (!eligible) continue;
+    return {
+      promotion: promo,
+      amountCents: Math.min(promo.amountCents ?? 0, params.productChargeCents),
+      provisional: params.eligibility.customerId === null,
+    };
+  }
+  return none;
 }
 
 /**

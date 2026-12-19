@@ -548,18 +548,15 @@ d('HTTP API', () => {
     const res = await makeQuote(cookie);
     expect(res.status).toBe(200);
     const q = res.body.quote;
-    // A guest is provisionally eligible for NEW_CUSTOMER_BASIC ($15), and
-    // BEST_SINGLE_DISCOUNT applies it since there is no frequency discount
-    // on a one-time booking:
-    //   20000 base − 1500 promo + 2500 transport = 21000 taxable
-    //   GST 5%      = 1050
-    //   QST 9.975%  = 2094.75 → 2095 (half-up)
-    //   total       = 24145
-    expect(q.subtotalBeforeTaxCents).toBe(21000);
-    expect(q.taxLines[0].amountCents).toBe(1050);
-    expect(q.taxLines[1].amountCents).toBe(2095);
-    expect(q.grandTotalCents).toBe(24145);
-    expect(q.warningCodes).toContain('NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED');
+    // No $15/15% service discount (Matt 2026-12-19 06:23); client-supplied
+    // products means no $12 products credit either:
+    //   20000 base + 2500 transport = 22500 taxable
+    //   GST 5% = 1125, QST 9.975% = 2244, total = 25869
+    expect(q.subtotalBeforeTaxCents).toBe(22500);
+    expect(q.taxLines[0].amountCents).toBe(1125);
+    expect(q.taxLines[1].amountCents).toBe(2244);
+    expect(q.grandTotalCents).toBe(25869);
+    expect(q.warningCodes).not.toContain('NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED');
   });
 
   it('ignores a client-supplied total', async () => {
@@ -571,11 +568,11 @@ d('HTTP API', () => {
       gstCents: 0,
       qstCents: 0,
     });
-    expect(res.body.quote.grandTotalCents).toBe(24145);
+    expect(res.body.quote.grandTotalCents).toBe(25869);
     const persisted = await prisma.quote.findUniqueOrThrow({
       where: { id: res.body.quote.id },
     });
-    expect(persisted.grandTotalCents).toBe(24145);
+    expect(persisted.grandTotalCents).toBe(25869);
   });
 
   it('returns both visit sections for a recurring quote', async () => {
@@ -865,12 +862,13 @@ d('production seed', () => {
     expect(vip.active).toBe(false);
     expect(vip.ownerReviewRequired).toBe(true);
 
-    // Both new-customer promos share one lifetime family.
-    const basic = await prisma.promotion.findUniqueOrThrow({ where: { id: 'promo_new_basic' } });
-    const deep = await prisma.promotion.findUniqueOrThrow({ where: { id: 'promo_new_deep' } });
-    expect(basic.family).toBe('NEW_CUSTOMER');
-    expect(deep.family).toBe('NEW_CUSTOMER');
-    expect(basic.lifetimeMaxPerCustomer).toBe(1);
+    // Only first-service offer: $12 products credit, once per customer.
+    const credit = await prisma.promotion.findUniqueOrThrow({ where: { id: 'promo_first_products_12' } });
+    expect(credit.code).toBe('BIENVENUE12');
+    expect(credit.amountCents).toBe(1200);
+    expect(credit.family).toBe('NEW_CUSTOMER');
+    expect(credit.lifetimeMaxPerCustomer).toBe(1);
+    expect(credit.active).toBe(true);
   });
 });
 

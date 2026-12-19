@@ -43,7 +43,7 @@ describe('TEST 1 — Basic one-time, client-supplied products', () => {
 });
 
 describe('TEST 2 — Basic weekly with R2NETTE products', () => {
-  it('produces 10450 cents pre-tax (weekly + $15 first service) with exact component amounts', () => {
+  it('produces 10750 cents pre-tax (weekly 25% + $12 first-service products credit)', () => {
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.WEEKLY,
@@ -52,23 +52,25 @@ describe('TEST 2 — Basic weekly with R2NETTE products', () => {
     });
     expect(line(q, QuoteLineType.SERVICE)!.subtotalCents).toBe(11000);
     expect(line(q, QuoteLineType.FREQUENCY_DISCOUNT)!.subtotalCents).toBe(-2750);
-    expect(q.firstVisit.discountedServiceCents).toBe(6750);
+    expect(q.firstVisit.discountedServiceCents).toBe(8250);
     expect(line(q, QuoteLineType.PRODUCTS)!.subtotalCents).toBe(1200);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
     expect(line(q, QuoteLineType.TRANSPORT)!.subtotalCents).toBe(2500);
-    expect(preTax(q)).toBe(10450);
+    expect(preTax(q)).toBe(10750);
   });
 });
 
 describe('TEST 3 — Deep weekly with deep products', () => {
-  it('produces 11125 cents pre-tax (weekly + $15 first service)', () => {
+  it('produces 11425 cents pre-tax (weekly 25% + $12 credit toward $15 deep products)', () => {
     const q = createQuote({
       serviceOptionId: DEEP_1x3,
       frequency: CleaningFrequency.WEEKLY,
       productSupplyOption: ProductSupplyType.R2NETTE_DEEP,
       transport: { distanceKm: 5 },
     });
-    expect(q.firstVisit.discountedServiceCents).toBe(7125);
-    expect(preTax(q)).toBe(11125);
+    expect(q.firstVisit.discountedServiceCents).toBe(8625);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
+    expect(preTax(q)).toBe(11425);
   });
 });
 
@@ -187,30 +189,50 @@ describe('TEST 11 — Add-on quantity', () => {
   });
 });
 
-describe('TEST 12 — New customer Basic promotion', () => {
-  it('applies $15 off for an eligible new customer', () => {
+describe('TEST 12 — First service products supplied (Matt 2026-12-19 06:23)', () => {
+  it('no $15/15% service discount; $12 credit toward products = $13.80 with tax', () => {
+    const q = createQuote({
+      serviceOptionId: BASIC_1x3,
+      frequency: CleaningFrequency.ONE_TIME,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
+      eligibility: { customerId: 'new1', familyRedemptions: {}, hasCompletedBooking: false },
+    });
+    expect(q.firstVisit.appliedDiscount).toBeNull();
+    expect(q.firstVisit.discountedServiceCents).toBe(11000);
+    expect(line(q, QuoteLineType.PRODUCTS)!.subtotalCents).toBe(1200);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
+    expect(q.snapshot.promotionApplied).toEqual({
+      id: 'promo_first_products_12', code: 'BIENVENUE12', amountCents: 1200,
+    });
+    // 110 + 12 - 12 + 25 transport = 135 pre-tax; total saving vs no credit
+    // is $12 + GST/QST = $13.80.
+    expect(preTax(q)).toBe(13500);
+    expect(q.grandTotalCents).toBe(15522);
+  });
+  it('client-supplied products: no credit, nothing redeemed', () => {
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
       productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
-      eligibility: { customerId: 'new1', familyRedemptions: {}, hasCompletedBooking: false },
+      eligibility: { customerId: 'new1b', familyRedemptions: {}, hasCompletedBooking: false },
     });
-    expect(q.firstVisit.appliedDiscount!.source).toBe('NEW_CUSTOMER_BASIC');
-    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(1500);
-    expect(q.firstVisit.discountedServiceCents).toBe(9500);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')).toBeUndefined();
+    expect(q.snapshot.promotionApplied).toBeNull();
+    expect(q.firstVisit.discountedServiceCents).toBe(11000);
   });
 });
 
-describe('TEST 13 — New customer Deep promotion', () => {
-  it('applies $15 off for an eligible new customer (no $20 offer, Matt 21:46)', () => {
+describe('TEST 13 — Deep first service products credit', () => {
+  it('$12 credit toward $15 deep products, service untouched', () => {
     const q = createQuote({
       serviceOptionId: DEEP_1x3,
       frequency: CleaningFrequency.ONE_TIME,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_DEEP,
       eligibility: { customerId: 'new2', familyRedemptions: {}, hasCompletedBooking: false },
     });
-    expect(q.firstVisit.appliedDiscount!.source).toBe('NEW_CUSTOMER_DEEP');
-    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(1500);
+    expect(q.firstVisit.appliedDiscount).toBeNull();
+    expect(q.firstVisit.discountedServiceCents).toBe(11500);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
   });
 });
 
@@ -219,15 +241,14 @@ describe('TEST 14 — Legacy VIP promotion', () => {
     const vip = PROMOTIONS.find((p) => p.code === 'LEGACY_VIP')!;
     expect(vip.active).toBe(false);
     expect(vip.ownerReviewRequired).toBe(true);
-
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
       productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
       eligibility: { customerId: 'new3', familyRedemptions: {}, hasCompletedBooking: false },
     });
-    expect(q.firstVisit.appliedDiscount!.source).not.toBe('LEGACY_VIP');
-    expect(q.firstVisit.discountedServiceCents).toBeGreaterThan(1000);
+    expect(q.firstVisit.appliedDiscount).toBeNull();
+    expect(q.firstVisit.discountedServiceCents).toBe(11000);
   });
 });
 
@@ -433,30 +454,27 @@ describe('TEST 29 — Tax rounding half-up', () => {
   });
 });
 
-describe('TEST 30 — Weekly frequency stacks with new-customer promo (Matt 2026-12-19)', () => {
-  it('applies $27.50 + $15 and records the promotion as applied', () => {
+describe('TEST 30 — Weekly frequency, no service promo (Matt 2026-12-19)', () => {
+  it('applies 25% only; products credit is a separate line', () => {
     const eligibility: CustomerEligibility = {
-      customerId: 'w1',
-      familyRedemptions: {},
-      hasCompletedBooking: false,
+      customerId: 'w1', familyRedemptions: {}, hasCompletedBooking: false,
     };
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.WEEKLY,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
       eligibility,
     });
-    expect(q.firstVisit.appliedDiscount!.source).toBe('WEEKLY_FREQUENCY+NEW_CUSTOMER_BASIC');
-    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(4250);
-    expect(q.firstVisit.discountedServiceCents).toBe(6750);
-    const promo = q.firstVisit.candidatesConsidered.find((c) => c.source === 'NEW_CUSTOMER_BASIC')!;
-    expect(promo.applied).toBe(true);
-    expect(q.snapshot.promotionApplied?.amountCents).toBe(1500);
+    expect(q.firstVisit.appliedDiscount!.source).toBe('WEEKLY_FREQUENCY');
+    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(2750);
+    expect(q.firstVisit.discountedServiceCents).toBe(8250);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
+    expect(q.snapshot.promotionApplied?.amountCents).toBe(1200);
     expect(eligibility.familyRedemptions).toEqual({});
   });
 });
 
-describe('TEST 31 — Monthly 10% visibly applies on top of $15 (Matt 2026-12-19)', () => {
+describe('TEST 31 — Monthly 10% visibly applies (Matt 2026-12-19)', () => {
   it('Monthly is $11 cheaper than One time before tax', () => {
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
@@ -464,57 +482,42 @@ describe('TEST 31 — Monthly 10% visibly applies on top of $15 (Matt 2026-12-19
       productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
       eligibility: { customerId: 'm1', familyRedemptions: {}, hasCompletedBooking: false },
     });
-    expect(q.firstVisit.appliedDiscount!.source).toBe('MONTHLY_FREQUENCY+NEW_CUSTOMER_BASIC');
-    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(2600);
-    expect(q.firstVisit.discountedServiceCents).toBe(8400);
-    const monthly = q.firstVisit.candidatesConsidered.find((c) => c.source === 'MONTHLY_FREQUENCY')!;
-    expect(monthly.amountCents).toBe(1100);
-    expect(monthly.applied).toBe(true);
+    expect(q.firstVisit.appliedDiscount!.source).toBe('MONTHLY_FREQUENCY');
+    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(1100);
+    expect(q.firstVisit.discountedServiceCents).toBe(9900);
   });
 });
 
-describe('TEST 32 — New-customer lifetime limit across Basic and Deep', () => {
-  it('makes the $15 Deep offer ineligible after the $15 Basic is redeemed', () => {
-    const basicPromo = PROMOTIONS.find((p) => p.code === 'NEW_CUSTOMER_BASIC')!;
+describe('TEST 32 — Products credit lifetime limit across Basic and Deep', () => {
+  it('one $12 credit per customer, ever', () => {
+    const promo = PROMOTIONS.find((p) => p.code === 'BIENVENUE12')!;
     let eligibility: CustomerEligibility = {
-      customerId: 'life1',
-      familyRedemptions: {},
-      hasCompletedBooking: false,
+      customerId: 'life1', familyRedemptions: {}, hasCompletedBooking: false,
     };
-
     const first = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
       eligibility,
     });
-    expect(first.firstVisit.appliedDiscount!.source).toBe('NEW_CUSTOMER_BASIC');
-
-    // Booking confirmed + paid -> redemption recorded.
-    eligibility = recordRedemption(eligibility, basicPromo);
+    expect(first.snapshot.promotionApplied?.code).toBe('BIENVENUE12');
+    eligibility = recordRedemption(eligibility, promo);
     expect(eligibility.familyRedemptions['NEW_CUSTOMER']).toBe(1);
-
     const second = createQuote({
       serviceOptionId: DEEP_1x3,
       frequency: CleaningFrequency.ONE_TIME,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_DEEP,
       eligibility,
     });
-    expect(second.firstVisit.appliedDiscount).toBeNull();
-    const deepCandidate = second.firstVisit.candidatesConsidered.find(
-      (c) => c.source === 'NEW_CUSTOMER_DEEP',
-    )!;
-    expect(deepCandidate.eligible).toBe(false);
-    expect(deepCandidate.reason).toContain('lifetime limit');
+    expect(second.lines.find((l) => l.code === 'BIENVENUE12')).toBeUndefined();
+    expect(second.snapshot.promotionApplied).toBeNull();
   });
 });
 
-describe('TEST 33 — Unused promotion is not consumed', () => {
-  it('leaves lifetime eligibility untouched when weekly wins', () => {
+describe('TEST 33 — Unused products credit is not consumed', () => {
+  it('client-supplied quote leaves the credit available later', () => {
     const eligibility: CustomerEligibility = {
-      customerId: 'u1',
-      familyRedemptions: {},
-      hasCompletedBooking: false,
+      customerId: 'u1', familyRedemptions: {}, hasCompletedBooking: false,
     };
     createQuote({
       serviceOptionId: BASIC_1x3,
@@ -523,38 +526,33 @@ describe('TEST 33 — Unused promotion is not consumed', () => {
       eligibility,
     });
     expect(eligibility.familyRedemptions['NEW_CUSTOMER']).toBeUndefined();
-
-    // Still eligible on a later one-time booking.
     const later = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
       eligibility,
     });
-    expect(later.firstVisit.appliedDiscount!.source).toBe('NEW_CUSTOMER_BASIC');
+    expect(later.snapshot.promotionApplied?.code).toBe('BIENVENUE12');
   });
 });
 
 describe('TEST 34 — Quote generation never writes a redemption', () => {
-  it('does not mutate eligibility even when the promotion wins', () => {
+  it('does not mutate eligibility even when the credit applies', () => {
     const eligibility = { customerId: 'nr1', familyRedemptions: {}, hasCompletedBooking: false };
     const before = JSON.stringify(eligibility);
-
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
       eligibility,
     });
-    expect(q.firstVisit.appliedDiscount!.source).toBe('NEW_CUSTOMER_BASIC');
+    expect(q.snapshot.promotionApplied?.code).toBe('BIENVENUE12');
     expect(JSON.stringify(eligibility)).toBe(before);
-
-    // Generating ten more quotes still consumes nothing.
     for (let i = 0; i < 10; i++) {
       createQuote({
         serviceOptionId: BASIC_1x3,
         frequency: CleaningFrequency.ONE_TIME,
-        productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+        productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
         eligibility,
       });
     }
@@ -684,37 +682,28 @@ describe('TEST 42 — Server ignores a client-supplied total', () => {
 });
 
 describe('TEST 43 — Monthly first visit vs subsequent visit', () => {
-  it('exposes $84 first and $99 preview without blending or consuming', () => {
+  it('service $99 both; first visit also gets the $12 products credit', () => {
     const eligibility = { ...GUEST };
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.MONTHLY,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
       eligibility,
     });
-
-    expect(q.firstVisit.appliedDiscount!.source).toBe('MONTHLY_FREQUENCY+NEW_CUSTOMER_BASIC');
-    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(2600);
-    expect(q.firstVisit.discountedServiceCents).toBe(8400);
-
+    expect(q.firstVisit.appliedDiscount!.source).toBe('MONTHLY_FREQUENCY');
+    expect(q.firstVisit.appliedDiscount!.amountCents).toBe(1100);
+    expect(q.firstVisit.discountedServiceCents).toBe(9900);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
     expect(q.subsequentVisitPricingPreview).not.toBeNull();
-    expect(q.subsequentVisitPricingPreview!.appliedDiscount!.source).toBe('MONTHLY_FREQUENCY');
-    expect(q.subsequentVisitPricingPreview!.appliedDiscount!.amountCents).toBe(1100);
     expect(q.subsequentVisitPricingPreview!.discountedServiceCents).toBe(9900);
-
     expect(q.warningCodes).toContain(WarningCode.NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED);
     expect(q.firstVisit.eligibilityStatus).toBe('PROVISIONAL');
     expect(eligibility.familyRedemptions).toEqual({});
-
-    // The two prices are never averaged into one number.
-    expect(q.firstVisit.discountedServiceCents).not.toBe(
-      q.subsequentVisitPricingPreview!.discountedServiceCents,
-    );
   });
 });
 
 describe('TEST 44 — Recurring quote shape is unconditional', () => {
-  it('emits both sections for weekly; first visit stacks the $15', () => {
+  it('emits both sections for weekly; 25% only, no service promo', () => {
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.WEEKLY,
@@ -723,12 +712,9 @@ describe('TEST 44 — Recurring quote shape is unconditional', () => {
     });
     expect(q.firstVisit).toBeDefined();
     expect(q.subsequentVisitPricingPreview).not.toBeNull();
-    expect(q.firstVisit.discountedServiceCents).toBe(6750);
+    expect(q.firstVisit.discountedServiceCents).toBe(8250);
     expect(q.subsequentVisitPricingPreview!.discountedServiceCents).toBe(8250);
-    expect(q.firstVisit.appliedDiscount!.source).toBe('WEEKLY_FREQUENCY+NEW_CUSTOMER_BASIC');
-    expect(q.subsequentVisitPricingPreview!.appliedDiscount!.source).toBe('WEEKLY_FREQUENCY');
-
-    // One-time quotes carry no preview at all.
+    expect(q.firstVisit.appliedDiscount!.source).toBe('WEEKLY_FREQUENCY');
     const once = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
@@ -763,31 +749,29 @@ describe('Guard — discount resolution is pure', () => {
   });
 });
 
-describe('Email signup $15 fixed (BIENVENUE15, Matt 2026-12-18 21:46)', () => {
+describe('Email signup products credit (BIENVENUE12, Matt 2026-12-19 06:23)', () => {
   const base = {
     serviceOptionId: BASIC_1x3,
     frequency: CleaningFrequency.ONE_TIME,
-    productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+    productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
     transport: { distanceKm: 0 },
   };
-  it('does not apply without the code', () => {
-    const q = createQuote({ ...base });
-    expect(q.firstVisit.appliedDiscount?.source).not.toBe('BIENVENUE15');
-  });
-  it('applies fixed $15 when the code is presented, best single discount, never stacks', () => {
+  it('retired BIENVENUE15 code does nothing to the service price', () => {
     const q = createQuote({ ...base, promotionCode: 'BIENVENUE15' });
-    // Fixed $15, same as the new-customer offer; best single discount, never both.
-    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1500);
-    expect(q.firstVisit.discountedServiceCents).toBe(11000 - 1500);
+    expect(q.firstVisit.appliedDiscount).toBeNull();
+    expect(q.firstVisit.discountedServiceCents).toBe(11000);
   });
-  it('stacks with weekly frequency; promotions do not stack with each other', () => {
-    const q = createQuote({
-      ...base,
-      frequency: CleaningFrequency.WEEKLY,
-      promotionCode: 'BIENVENUE15',
-    });
-    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(4250);
-    expect(q.firstVisit.discountedServiceCents).toBe(6750);
+  it('$12 credit toward products, $13.80 value with tax, service untouched', () => {
+    const q = createQuote({ ...base, promotionCode: 'BIENVENUE12' });
+    expect(q.firstVisit.discountedServiceCents).toBe(11000);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
+    expect(q.snapshot.promotionApplied?.amountCents).toBe(1200);
+  });
+  it('weekly frequency discount and products credit are separate lines', () => {
+    const q = createQuote({ ...base, frequency: CleaningFrequency.WEEKLY, promotionCode: 'BIENVENUE12' });
+    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(2750);
+    expect(q.firstVisit.discountedServiceCents).toBe(8250);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
   });
 });
 
@@ -818,17 +802,19 @@ describe('Second employee checkbox (Matt 2026-12-18 18:02/18:03)', () => {
     expect(basic(DEEP_1x3, true).lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(13500);
     expect(basic('svc_deep_2x4', true).lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(18000);
   });
-  it('base prices unchanged and promos stay on the base only', () => {
+  it('base prices unchanged; products credit never touches service or extra employee', () => {
     const q = createQuote({
       serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
-      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
       transport: { distanceKm: 0 },
       extraCleaner: true,
-      promotionCode: 'BIENVENUE15',
+      promotionCode: 'BIENVENUE12',
     });
     expect(q.firstVisit.baseServiceCents).toBe(11000);
-    expect(q.firstVisit.appliedDiscount?.amountCents).toBe(1500);
+    expect(q.firstVisit.appliedDiscount).toBeNull();
+    expect(q.lines.find((l) => l.code === 'extra-cleaner')?.subtotalCents).toBe(10500);
+    expect(q.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
   });
   it('rejected outside Basic/Deep', () => {
     expect(() =>

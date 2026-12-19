@@ -77,10 +77,9 @@ export class PromotionClaimService {
   /**
    * Take the offer out of circulation for this checkout.
    *
-   * Only called when the promotion actually WON the BEST_SINGLE_DISCOUNT
-   * comparison. A losing candidate is never reserved — weekly Basic, where
-   * the 25% frequency discount beats the $15 welcome offer, must leave the
-   * welcome offer completely untouched.
+   * Only called when the $12 first-service products credit is actually on
+   * the quote (R2NETTE supplies the products). Client-supplied products
+   * never reserve or consume the credit.
    */
   async reserve(input: ReserveInput, db: Db = this.prisma) {
     const at = this.now();
