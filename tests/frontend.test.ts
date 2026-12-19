@@ -22,6 +22,7 @@ import {
 } from '../web/src/lib/api.js';
 import { api, ApiError } from '../web/src/lib/api.js';
 import { extraEmployeeOffer } from '../web/src/lib/extra-employee.js';
+import { familySwitchTarget, shouldCloseOpenFamily } from '../web/src/lib/family-switch.js';
 
 
 /** Minimal localStorage for the node test environment. */
@@ -931,8 +932,8 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(translate('es', 'how.step1Title')).not.toBe(translate('en', 'how.step1Title'));
     // (3) Basic<->Deep switch keeps same duration and reprices at once.
     const fam = main.slice(main.indexOf("'pick-family'"), main.indexOf("'pick-service'"));
-    expect(fam).toContain('appointmentDurationMinutes === minutes');
-    expect(fam).toContain('void refreshQuote()');
+    expect(fam).toContain('familySwitchTarget(services, svc(), id)');
+    expect(fam).toContain('await refreshQuote()');
     // (4) Studio label never wraps letter-by-letter.
     expect(html).toContain('.property-size-grid .opt-t{overflow-wrap:normal;word-break:normal;white-space:nowrap}');
     // (5) property Continue needs a size; size tap does not auto-advance.
@@ -944,5 +945,40 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(slot).not.toContain('createHold');
     expect(slot).not.toContain('location.assign');
     expect(main).toContain('slots: () => !!S.slotStartAt');
+  });
+
+  it('live re-proof 2026-12-19 07:30: Deep tap reprices without duration tap', () => {
+    // Catalogue shape: Basic 3h $110 / Deep 3h $115 (4h $260 both).
+    const options = [
+      { id: 'svc_basic_1x3', categoryId: 'cat_basic', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 11000 },
+      { id: 'svc_basic_1x4', categoryId: 'cat_basic', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 26000 },
+      { id: 'svc_deep_1x3', categoryId: 'cat_deep', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 11500 },
+      { id: 'svc_deep_1x4', categoryId: 'cat_deep', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 26000 },
+    ];
+    const basic3 = options[0]!;
+    // Simulate the tap sequence: Basic 3h chosen (total $155.22 live),
+    // Deep card open on a narrow screen, tap Deep — NO duration tap.
+    expect(shouldCloseOpenFamily(true, 'cat_deep', 'cat_deep', basic3)).toBe(false);
+    const target = familySwitchTarget(options, basic3, 'cat_deep');
+    expect(target?.id).toBe('svc_deep_1x3');
+    // Same other lines as live ($25.00): 135.00 -> $155.22 Basic,
+    // 140.00 -> $160.97 Deep with GST 5% + QST 9.975%.
+    const total = (base: number) => Math.round((base + 2500) * 1.14975);
+    expect(total(basic3.basePriceCents)).toBe(15522);
+    expect(total(target!.basePriceCents)).toBe(16097);
+    // Reverse switch and same-family tap behave: back to Basic 3h,
+    // and tapping the open card of the chosen family still closes it.
+    expect(familySwitchTarget(options, target, 'cat_basic')?.id).toBe('svc_basic_1x3');
+    expect(familySwitchTarget(options, basic3, 'cat_basic')).toBeNull();
+    expect(shouldCloseOpenFamily(true, 'cat_basic', 'cat_basic', basic3)).toBe(true);
+    expect(shouldCloseOpenFamily(false, 'cat_deep', 'cat_deep', basic3)).toBe(false);
+    // Wiring: pick-family clears the stale quote and awaits the reprice;
+    // pick-service keeps familyId coherent with the chosen service.
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const fam = main.slice(main.indexOf("'pick-family'"), main.indexOf("'pick-service'"));
+    expect(fam).toContain('shouldCloseOpenFamily(stacked, openId(), id, svc())');
+    expect(fam).toContain('quote = null;');
+    expect(fam).toContain('if (match) await refreshQuote();');
+    expect(main).toContain('S.familyId = service.categoryId;');
   });
 });
