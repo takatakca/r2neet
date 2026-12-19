@@ -6,7 +6,13 @@ import { integrationStatus } from '../data/repositories.js';
 import { DunningService } from '../payments/dunning-service.js';
 import { WorkerHealthService, AlertService } from '../workers/health.js';
 import { RosterService, RosterError } from '../staff/roster-service.js';
-import { CATEGORIES, SERVICES } from '../data/catalogue.js';
+import { CATEGORIES, PRODUCT_OPTIONS, SERVICES } from '../data/catalogue.js';
+import { FREQUENCY_RULES } from '../data/config.js';
+import {
+  FIRST_PRODUCTS_CREDIT_CENTS,
+  FIRST_PRODUCTS_CREDIT_VALUE_WITH_TAX_CENTS,
+} from '../data/promotions.js';
+import { extraCleanerRateCents } from '../engine/quote.js';
 import type { FacebookGraph } from '../integrations/facebook.js';
 import { workerExpectations, offHostConfigured } from '../workers/expectations.js';
 import { runSyncPreflight } from '../integrations/takatak-sync-preflight.js';
@@ -343,6 +349,357 @@ export function createOpsApi(deps: OpsDeps) {
         where: { bookingId: String(req.params.id), staffId: String(req.params.staffId) },
       });
       res.json({ removed: true });
+    }),
+  );
+
+  /* ---------------- Phase 1: Today / week / customers / price book ----------------
+   * Housecall Pro-like operations surface (Matt 2026-12-19). Read models over
+   * existing data only; assign/status reuse the dispatch rules above.
+   * Customer data never leaves the staff-authenticated admin API. */
+
+  const JOB_INCLUDE = {
+    service: true,
+    address: true,
+    customer: { include: { phones: true } },
+    staff: { include: { staff: true } },
+    payments: { orderBy: { createdAt: 'desc' as const } },
+    quote: { include: { lines: { orderBy: { sortOrder: 'asc' as const } } } },
+  };
+
+  type JobRow = Awaited<ReturnType<typeof prisma.booking.findMany<{ include: typeof JOB_INCLUDE }>>>[number];
+
+  const paymentState = (b: JobRow) => {
+    const paidCents = b.payments
+      .filter((pay) => pay.status === 'SUCCEEDED')
+      .reduce((sum, pay) => sum + pay.amountCents - pay.refundedAmountCents, 0);
+    const latest = b.payments[0] ?? null;
+    const details = (b.serviceDetails ?? {}) as { paymentChoice?: string };
+    const state =
+      paidCents >= b.grandTotalCents && b.grandTotalCents > 0
+        ? 'PAID'
+        : paidCents > 0
+          ? 'PARTIAL'
+          : latest && ['FAILED', 'REQUIRES_ACTION'].includes(latest.status)
+            ? 'FAILED'
+            : details.paymentChoice === 'interac'
+              ? 'INTERAC_AWAITING'
+              : 'DUE_AT_SERVICE';
+    return {
+      state,
+      choice: details.paymentChoice ?? 'card',
+      paidCents,
+      dueCents: Math.max(0, b.grandTotalCents - paidCents),
+      latestStatus: latest?.status ?? null,
+    };
+  };
+
+  const jobDto = (b: JobRow) => {
+    const details = (b.serviceDetails ?? {}) as Record<string, unknown>;
+    const snapshot = (b.priceSnapshot ?? {}) as {
+      lines?: Array<{ type?: string; description?: string; subtotalCents?: number; meta?: Record<string, unknown> }>;
+    };
+    const lines = (snapshot.lines?.length ? snapshot.lines : b.quote.lines).map((l) => ({
+      type: l.type ?? 'LINE',
+      description: l.description ?? '',
+      subtotalCents: l.subtotalCents ?? 0,
+      valueWithTaxCents:
+        typeof (l as { meta?: { valueWithTaxCents?: unknown } }).meta?.valueWithTaxCents === 'number'
+          ? ((l as { meta: { valueWithTaxCents: number } }).meta.valueWithTaxCents)
+          : null,
+    }));
+    return {
+      id: b.id,
+      bookingNumber: b.bookingNumber,
+      startAt: b.startAt.toISOString(),
+      endAt: b.endAt.toISOString(),
+      durationMinutes: Math.round((b.endAt.getTime() - b.startAt.getTime()) / 60000),
+      status: b.status,
+      service: { id: b.service.id, nameEn: b.service.nameEn, nameFr: b.service.nameFr, categoryId: b.service.categoryId },
+      requiredStaffCount: b.service.requiredStaffCount,
+      assignedStaff: b.staff.map((a) => ({ id: a.staffId, displayName: a.staff.displayName })),
+      customer: {
+        id: b.customer.id,
+        name: [b.customer.firstName, b.customer.lastName].filter(Boolean).join(' ') || 'Customer',
+        email: b.customer.email,
+        phone: b.customer.phones.find((ph) => ph.isPrimary)?.phoneE164 ?? b.customer.phones[0]?.phoneE164 ?? null,
+        preferredLocale: b.customer.preferredLocale,
+      },
+      address: {
+        formattedAddress: b.address.formattedAddress,
+        unit: b.address.unit,
+        city: b.address.city,
+        province: b.address.province,
+        postalCode: b.address.postalCode,
+        latitude: b.address.latitude,
+        longitude: b.address.longitude,
+      },
+      serviceDetails: details,
+      grandTotalCents: b.grandTotalCents,
+      priceLines: lines,
+      payment: paymentState(b),
+    };
+  };
+
+  const validDateKey = (v: unknown): string => {
+    const key = String(v ?? todayKey());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+      throw new AuthError('Date must be YYYY-MM-DD.', 'VALIDATION_ERROR', 400);
+    }
+    return key;
+  };
+
+  /** Admin Today: the day's jobs in time order, with crew + payment state. */
+  app.get(
+    '/api/v1/admin/today',
+    wrap(async (req, res) => {
+      requirePermission(req, 'dispatch.view');
+      res.setHeader('Cache-Control', 'no-store');
+      const key = validDateKey(req.query.date);
+      const { start, end } = dayBounds(key);
+      const [bookings, staff, timeOff] = await Promise.all([
+        prisma.booking.findMany({
+          where: { startAt: { gte: start, lt: end }, status: { notIn: ['CANCELLED'] } },
+          orderBy: { startAt: 'asc' },
+          include: JOB_INCLUDE,
+        }),
+        prisma.staff.findMany({ where: { active: true }, orderBy: { displayName: 'asc' } }),
+        prisma.staffTimeOff.findMany({ where: { startAt: { lt: end }, endAt: { gt: start } } }),
+      ]);
+      const jobs = bookings.map(jobDto);
+      res.json({
+        date: key,
+        capacity: 2,
+        summary: {
+          jobs: jobs.length,
+          unassigned: jobs.filter((j) => j.assignedStaff.length < j.requiredStaffCount).length,
+          bookedValueCents: jobs.reduce((s, j) => s + j.grandTotalCents, 0),
+          dueCents: jobs.reduce((s, j) => s + j.payment.dueCents, 0),
+          done: jobs.filter((j) => j.status === 'COMPLETED').length,
+        },
+        staff: staff.map((s) => ({
+          id: s.id,
+          displayName: s.displayName,
+          onTimeOff: timeOff.some((t) => t.staffId === s.id),
+        })),
+        jobs,
+      });
+    }),
+  );
+
+  /** Admin status advance, same forward-only ladder the crew app uses. */
+  const ADMIN_TRANSITIONS: Record<string, string[]> = {
+    CONFIRMED: ['EN_ROUTE'],
+    ASSIGNED: ['EN_ROUTE'],
+    EN_ROUTE: ['ARRIVED'],
+    ARRIVED: ['IN_PROGRESS'],
+    IN_PROGRESS: ['COMPLETED'],
+  };
+  app.post(
+    '/api/v1/admin/bookings/:id/status',
+    wrap(async (req, res) => {
+      requirePermission(req, 'dispatch.assign');
+      const id = String(req.params.id);
+      const to = String((req.body as { status?: string }).status ?? '');
+      const booking = await prisma.booking.findUnique({ where: { id } });
+      if (!booking) throw new AuthError('Booking not found.', 'NOT_FOUND', 404);
+      if (!(ADMIN_TRANSITIONS[booking.status] ?? []).includes(to)) {
+        res.status(409).json({
+          error: { code: 'INVALID_TRANSITION', message: `Cannot go from ${booking.status} to ${to}.` },
+        });
+        return;
+      }
+      await prisma.booking.update({ where: { id }, data: { status: to } });
+      await prisma.bookingStatusHistory.create({
+        data: { bookingId: id, status: to, actor: 'DISPATCH', reason: 'Admin Today' },
+      });
+      res.json({ status: to });
+    }),
+  );
+
+  /** Week dispatch: 7 local days, capacity 2, time-off visible. */
+  app.get(
+    '/api/v1/admin/week',
+    wrap(async (req, res) => {
+      requirePermission(req, 'dispatch.view');
+      res.setHeader('Cache-Control', 'no-store');
+      const firstKey = validDateKey(req.query.start);
+      const keys = Array.from({ length: 7 }, (_, i) => {
+        const { start } = dayBounds(firstKey);
+        const d = new Date(start.getTime() + i * 86_400_000 + 12 * 3_600_000);
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(d);
+      });
+      const rangeStart = dayBounds(keys[0]!).start;
+      const rangeEnd = dayBounds(keys[6]!).end;
+      const [bookings, staff, timeOff] = await Promise.all([
+        prisma.booking.findMany({
+          where: { startAt: { gte: rangeStart, lt: rangeEnd }, status: { notIn: ['CANCELLED'] } },
+          orderBy: { startAt: 'asc' },
+          include: JOB_INCLUDE,
+        }),
+        prisma.staff.findMany({ where: { active: true }, orderBy: { displayName: 'asc' } }),
+        prisma.staffTimeOff.findMany({ where: { startAt: { lt: rangeEnd }, endAt: { gt: rangeStart } } }),
+      ]);
+      const localKey = (d: Date) =>
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(d);
+      res.json({
+        start: keys[0],
+        capacity: 2,
+        staff: staff.map((s) => ({ id: s.id, displayName: s.displayName })),
+        days: keys.map((key) => {
+          const { start, end } = dayBounds(key);
+          const dayJobs = bookings.filter((b) => localKey(b.startAt) === key).map(jobDto);
+          return {
+            date: key,
+            jobs: dayJobs,
+            unassigned: dayJobs.filter((j) => j.assignedStaff.length < j.requiredStaffCount).length,
+            bookedValueCents: dayJobs.reduce((s, j) => s + j.grandTotalCents, 0),
+            timeOffStaffIds: timeOff
+              .filter((t) => t.startAt < end && t.endAt > start)
+              .map((t) => t.staffId),
+          };
+        }),
+      });
+    }),
+  );
+
+  /** Customer list + search over existing data. No invented rows. */
+  app.get(
+    '/api/v1/admin/customers',
+    wrap(async (req, res) => {
+      requirePermission(req, 'dispatch.view');
+      res.setHeader('Cache-Control', 'no-store');
+      const q = String(req.query.q ?? '').trim();
+      const where = q
+        ? {
+            OR: [
+              { firstName: { contains: q, mode: 'insensitive' as const } },
+              { lastName: { contains: q, mode: 'insensitive' as const } },
+              { email: { contains: q, mode: 'insensitive' as const } },
+              { phones: { some: { phoneE164: { contains: q.replace(/[^\d+]/g, '') } } } },
+            ],
+          }
+        : {};
+      const customers = await prisma.customer.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: {
+          phones: true,
+          bookings: {
+            where: { status: { notIn: ['CANCELLED'] } },
+            orderBy: { startAt: 'desc' },
+            select: { id: true, bookingNumber: true, startAt: true, status: true, grandTotalCents: true },
+          },
+        },
+      });
+      res.json({
+        customers: customers.map((c) => {
+          const upcoming = c.bookings.filter((b) => b.startAt >= now()).sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0];
+          return {
+            id: c.id,
+            name: [c.firstName, c.lastName].filter(Boolean).join(' ') || 'Customer',
+            email: c.email,
+            phone: c.phones.find((ph) => ph.isPrimary)?.phoneE164 ?? c.phones[0]?.phoneE164 ?? null,
+            preferredLocale: c.preferredLocale,
+            bookingsCount: c.bookings.length,
+            totalBookedCents: c.bookings.reduce((s, b) => s + b.grandTotalCents, 0),
+            lastBookingAt: c.bookings[0]?.startAt.toISOString() ?? null,
+            nextBooking: upcoming
+              ? { bookingNumber: upcoming.bookingNumber, startAt: upcoming.startAt.toISOString(), status: upcoming.status }
+              : null,
+          };
+        }),
+      });
+    }),
+  );
+
+  app.get(
+    '/api/v1/admin/customers/:id',
+    wrap(async (req, res) => {
+      requirePermission(req, 'dispatch.view');
+      res.setHeader('Cache-Control', 'no-store');
+      const c = await prisma.customer.findUnique({
+        where: { id: String(req.params.id) },
+        include: {
+          phones: true,
+          addresses: { orderBy: { isDefault: 'desc' } },
+          series: { include: { service: true }, orderBy: { createdAt: 'desc' } },
+          bookings: {
+            orderBy: { startAt: 'desc' },
+            take: 50,
+            include: JOB_INCLUDE,
+          },
+        },
+      });
+      if (!c) throw new AuthError('Customer not found.', 'NOT_FOUND', 404);
+      res.json({
+        customer: {
+          id: c.id,
+          name: [c.firstName, c.lastName].filter(Boolean).join(' ') || 'Customer',
+          email: c.email,
+          preferredLocale: c.preferredLocale,
+          marketingConsent: c.marketingConsent,
+          createdAt: c.createdAt.toISOString(),
+          phones: c.phones.map((ph) => ({ phoneE164: ph.phoneE164, isPrimary: ph.isPrimary, verified: Boolean(ph.verifiedAt) })),
+          addresses: c.addresses.map((a) => ({
+            id: a.id, label: a.label, formattedAddress: a.formattedAddress, unit: a.unit,
+            city: a.city, province: a.province, postalCode: a.postalCode, isDefault: a.isDefault,
+          })),
+          plans: c.series.map((s) => ({
+            id: s.id, frequency: s.frequency, status: s.status,
+            service: s.service.nameEn, startAt: s.startAt.toISOString(),
+          })),
+          bookings: c.bookings.map(jobDto),
+          totalBookedCents: c.bookings
+            .filter((b) => b.status !== 'CANCELLED')
+            .reduce((s, b) => s + b.grandTotalCents, 0),
+        },
+      });
+    }),
+  );
+
+  /** Price-book read view: catalogue as sold today. Editing stays in code/seed. */
+  app.get(
+    '/api/v1/admin/price-book',
+    wrap(async (req, res) => {
+      requirePermission(req, 'dashboard.view');
+      res.json({
+        currency: 'CAD',
+        categories: CATEGORIES.map((cat) => ({
+          id: cat.id,
+          name: cat.name,
+          services: SERVICES.filter((s) => s.categoryId === cat.id && s.active).map((s) => ({
+            id: s.id,
+            name: s.name,
+            basePriceCents: s.basePriceCents,
+            durationMinutes: s.appointmentDurationMinutes,
+            requiredStaffCount: s.requiredStaffCount,
+            publiclyBookable: s.publiclyBookable,
+          })),
+        })),
+        secondEmployee: {
+          basicRateCentsPerHour: extraCleanerRateCents('cat_basic'),
+          deepRateCentsPerHour: extraCleanerRateCents('cat_deep'),
+          maxEmployees: 2,
+        },
+        products: Object.values(PRODUCT_OPTIONS).map((p) => ({
+          type: p.type, name: p.name, amountCents: p.amountCents,
+        })),
+        firstServiceProductsCredit: {
+          creditCents: FIRST_PRODUCTS_CREDIT_CENTS,
+          valueWithTaxCents: FIRST_PRODUCTS_CREDIT_VALUE_WITH_TAX_CENTS,
+          code: 'BIENVENUE12',
+        },
+        frequencies: Object.values(FREQUENCY_RULES).map((f) => ({
+          frequency: f.frequency,
+          discountPercent: f.discountRate / 1_000_000,
+          label: f.label,
+        })),
+      });
     }),
   );
 
