@@ -216,7 +216,7 @@ function installErrorBoundary(): void {
 /* ------------------------------------------------------------------ */
 
 function applyLocale(): void {
-  document.documentElement.lang = locale === 'fr' ? 'fr-CA' : 'en-CA';
+  document.documentElement.lang = locale === 'fr' ? 'fr-CA' : locale === 'es' ? 'es' : 'en-CA';
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((el) => {
     const key = el.dataset.t!;
     const value = t(key);
@@ -255,6 +255,8 @@ const showError = (e: unknown) =>
   toast(translateError(locale, e instanceof ApiError ? e.code : undefined));
 
 const svc = () => services.find((s) => s.id === S.serviceOptionId) ?? null;
+/** Catalogue names ship en/fr; Spanish UI falls back to English names. */
+const locName = (n: { en: string; fr: string }): string => (locale === 'fr' ? n.fr : n.en);
 
 /* ------------------------------------------------------------------ */
 /* services                                                            */
@@ -351,7 +353,7 @@ function serviceDisplayName(s: ServiceOption): string {
           : 'Basic clean';
     return hrs ? `${base} — ${hrs} ${t('service.hours')}` : base;
   }
-  return s.name[locale] ?? s.name.en;
+  return locName(s.name);
 }
 
 /**
@@ -711,8 +713,8 @@ function renderAddOns(): void {
   box.innerHTML = addOns.map((addOn) => {
     const quantity = Math.max(0, Number(S.addOns?.[addOn.id] ?? 0));
     const active = quantity > 0;
-    const unit = addOn.unitLabel[locale] ?? addOn.unitLabel.en;
-    const name = addOn.name[locale] ?? addOn.name.en;
+    const unit = locName(addOn.unitLabel);
+    const name = locName(addOn.name);
     const price = formatMoney(addOn.unitAmountCents, locale);
 
     if (!addOn.quantityEnabled) {
@@ -813,7 +815,9 @@ function renderLedger(): void {
   if (!box || !sticky) return;
   if (!quote) {
     box.innerHTML = `<div class="empty">${esc(t('ledger.empty'))}</div>`;
-    sticky.hidden = true;
+    // Total + Continue stay visible on every screen of the pop-up, even
+    // before the first quote (total shows — until priced).
+    sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;
     const staleTot = $('stickyTot');
     if (staleTot) staleTot.textContent = '—';
     const staleSave = $('stickySave');
@@ -878,6 +882,13 @@ function renderLedger(): void {
 /* ------------------------------------------------------------------ */
 
 function renderDays(): void {
+  const addrBox = $('slotAddress');
+  if (addrBox) {
+    addrBox.hidden = !S.addressSummary;
+    addrBox.innerHTML = S.addressSummary
+      ? `<span class="ok">✓</span><span>${esc(S.addressSummary)}</span><button type="button" class="link" data-action="goto" data-step="address">${esc(t('address.change'))}</button>`
+      : '';
+  }
   const box = $('days');
   if (!box) return;
   const days: { key: string; date: Date }[] = [];
@@ -1213,7 +1224,7 @@ function openHelp(): void {
     ['usual', 'concierge.bookUsual'],
     ['callme', 'concierge.callMe'],
     ['human', 'concierge.talkToSomeone'],
-  ];
+  ] as const;
   openSheet(`<h2>${esc(t('concierge.title'))}</h2><p class="s">${esc(t('concierge.sub'))}</p>
     <div class="quick">${actions
       .map(
@@ -1581,7 +1592,7 @@ function renderLiveBookingSummary(): void {
       icon: '03',
       title: t(`frequency.${S.frequency}`),
       detail: S.productSupplyOption
-        ? (productOption(S.productSupplyOption)?.name[locale] ?? productOption(S.productSupplyOption)?.name.en ?? undefined)
+        ? (productOption(S.productSupplyOption) ? locName(productOption(S.productSupplyOption)!.name) : undefined)
         : undefined,
       step: service?.productSupplyMode === 'NOT_APPLICABLE' ? 'frequency' : 'products',
     });
@@ -1594,7 +1605,7 @@ function renderLiveBookingSummary(): void {
       icon: '+',
       title: t('addons.summary', { n: unitCount }),
       detail: extras
-        .map((item) => addOns.find((option) => option.id === item.id)?.name[locale] ?? '')
+        .map((item) => { const o = addOns.find((option) => option.id === item.id); return o ? locName(o.name) : ''; })
         .filter(Boolean)
         .join(' · '),
       step: 'frequency',
@@ -1725,7 +1736,7 @@ function renderBookingJourney(): void {
   };
   const selected = copy[S.step];
   if (selected) {
-    const [title, body] = selected[locale];
+    const [title, body] = selected[locale === 'fr' ? 'fr' : 'en'];
     if (label) label.textContent = title;
     if (context) context.textContent = body;
   }
@@ -1813,7 +1824,7 @@ function render(): void {
     currentIdx,
   );
   void furthestIdx;
-  const shown = new Set([S.step]);
+  const shown = new Set<string>([S.step]);
   document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
     const step = el.dataset.step ?? '';
     el.classList.toggle('on', shown.has(step));
@@ -1834,16 +1845,13 @@ function render(): void {
     stickyNext.hidden = S.step === 'confirmation';
   }
   const nav = $('nav');
-  if (nav) {
-    const dialogOpen = ($('bookingDialog') as HTMLDialogElement | null)?.open === true;
-    nav.style.display =
-      !dialogOpen || ['service', 'welcome', 'confirmation', 'checkout'].includes(S.step)
-        ? 'none'
-        : 'flex';
-  }
+  const dialogOpen = ($('bookingDialog') as HTMLDialogElement | null)?.open === true;
+  // One Continue only: the sticky footer inside the dialog. The legacy
+  // #nav dock never shows alongside it (double Continue, proof 22:58).
+  if (nav) nav.style.display = 'none';
   const back = $('backBtn');
   if (back) back.style.display = 'none';
-  if (nav && dialogOpen) nav.style.display = 'none';
+  void dialogOpen;
 
   if (shown.has('service')) renderFamilies();
   if (shown.has('property')) renderProperty();
@@ -2359,7 +2367,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
     if (helpAction === 'usual') {
       if (ctx?.usualClean) {
-        void ACTIONS['book-again'](el);
+        void ACTIONS['book-again']!(el);
       } else {
         goTo('service');
       }
@@ -2481,6 +2489,8 @@ export async function boot(): Promise<void> {
   setupInstallExperience();
   setBoot('BOOTING');
   applyLocale();
+  // The $15 first-visit pop-up must not depend on the catalogue loading.
+  setTimeout(maybeShowPromo15, 2500);
 
   try {
     await api.health();
@@ -2501,6 +2511,19 @@ export async function boot(): Promise<void> {
   }
 
   try { ctx = await api.context(); verified = true; } catch { ctx = null; verified = false; }
+  // Incoherent draft (advanced step or selections but no valid service,
+  // e.g. left by an older build): a new visitor starts at step 1 Service,
+  // never mid-flow at Address with stale chips (proof 22:58).
+  if (!S.serviceOptionId || !services.some((x) => x.id === S.serviceOptionId)) {
+    if (S.step !== 'service' || S.propertyType || S.frequency) {
+      Object.assign(S, { ...emptyDraft });
+      S.familyId = undefined;
+      saveDraft(S);
+    }
+    S.serviceOptionId = null;
+  } else if (!S.familyId) {
+    S.familyId = svc()?.categoryId;
+  }
   renderFamilies();
 
   const deep = new URLSearchParams(location.search).get('service');
@@ -2518,7 +2541,6 @@ export async function boot(): Promise<void> {
   // Non-essential: never blocks first paint.
   void loadPromotions();
   void loadReviews();
-  setTimeout(maybeShowPromo15, 2500);
   void loadPublicProfiles();
   if (location.hash === '#book') openBooking();
 }
@@ -2531,7 +2553,9 @@ function openBooking(): void {
   if (book) $('bookingMount')?.append(book);
   const sticky = $('sticky');
   if (sticky) dialog.append(sticky);
+  if (!S.serviceOptionId && S.step !== 'service') { S.step = 'service'; render(); }
   if (!dialog.open) dialog.showModal();
+  renderLedger();
   document.querySelector<HTMLElement>('.help-fab')?.style.setProperty('display', 'none');
   renderLedger();
   if (!verified && ['details','checkout','confirmation'].includes(S.step)) {

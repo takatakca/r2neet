@@ -808,7 +808,7 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
   it('one question per screen 21:46: slide, thin progress, back arrow, no stack', () => {
     const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
     const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
-    expect(main).toContain('const shown = new Set([S.step]);');
+    expect(main).toContain('const shown = new Set<string>([S.step]);');
     expect(main).toContain("slideDir === 'back' ? 'slide-back' : 'slide-fwd'");
     expect(html).toContain('@keyframes slideFwd');
     expect(html).toContain('id="headerBack" data-action="back"');
@@ -834,5 +834,35 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(html).toContain('tel:+15144448578');
     expect(i18n).toContain("export type Locale = 'en' | 'fr' | 'es';");
     expect(i18n).toContain("'service.title': '¿Qué tipo de limpieza?'");
+  });
+
+  it('browser proof 22:58: boot cannot die on dialogOpen, web is typechecked', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const tsconfig = readFileSync(new URL('../tsconfig.json', import.meta.url), 'utf8');
+    // Root cause: dialogOpen was declared inside if(nav){} and read outside
+    // it — ReferenceError killed boot before catalogue/promo rendered.
+    const decl = main.indexOf('const dialogOpen =');
+    const use = main.indexOf('void dialogOpen;');
+    expect(decl).toBeGreaterThan(-1);
+    expect(use).toBeGreaterThan(decl);
+    expect(main).not.toContain('if (nav && dialogOpen)');
+    // The web bundle is part of typecheck from now on.
+    expect(tsconfig).toContain('web/src/**/*.ts');
+    // Thin progress: min-height must not override the 4px bar.
+    expect(html).toContain('.booking-dialog .phase{min-height:0!important;height:4px');
+    // One Continue, footer visible, breakdown readable, pills hidden in dialog.
+    expect(html).toContain('.booking-dialog #nav{display:none!important}');
+    expect(html).toContain('.booking-dialog .sticky .dt{color:#0B6FC4');
+    expect(html).toContain('body:has(dialog[open]) .help-fab');
+    expect(main).toContain("sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;");
+    // Canonical number everywhere, ES in header, address confirmed on slots.
+    expect(html).not.toContain('825 2825');
+    expect(html).toContain('aria-label="Call R2NETTE at 514 444 8578"');
+    expect(html).toContain('data-locale="es"');
+    expect(html).toContain('id="slotAddress"');
+    // Incoherent draft resets to step 1; promo independent of catalogue.
+    expect(main).toContain('Object.assign(S, { ...emptyDraft })');
+    expect(main.indexOf('setTimeout(maybeShowPromo15, 2500)')).toBeLessThan(main.indexOf('await api.health()'));
   });
 });

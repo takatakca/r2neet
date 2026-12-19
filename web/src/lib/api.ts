@@ -106,7 +106,7 @@ export interface ProductSupplyOption {
 export interface FrequencyRule {
   frequency: string;
   label: { en: string; fr: string };
-  discountCents: number;
+  discountPercent: number;
 }
 
 export interface AddOnOption {
@@ -121,6 +121,7 @@ export interface AddOnOption {
 
 export interface QuoteLine {
   type: string;
+  code?: string;
   description: string;
   quantity: number;
   unitAmountCents: number;
