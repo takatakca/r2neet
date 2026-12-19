@@ -2433,6 +2433,27 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 .promo15-caption{position:absolute;left:0;right:0;bottom:26px;text-align:center;color:#fff;font-weight:800;font-size:19px;text-shadow:0 2px 12px rgba(4,30,57,.75);pointer-events:none}
 .promo15-phone{text-align:center;font-size:14px;color:var(--muted);margin:14px 0 0}
 .promo15-phone a{font-weight:800;color:#0B6FC4;text-decoration:none;white-space:nowrap}
+
+/* Browser proof 22:58 repairs: thin progress really thin (min-height was
+   overriding height), no overlap, footer always visible, one Continue. */
+.booking-dialog .phases{position:static;border:0;box-shadow:none;background:transparent;backdrop-filter:none;margin:0 0 6px;padding:8px 2px 2px}
+.booking-dialog .phase{min-height:0!important;height:4px;flex:1 1 0}
+.booking-dialog .phase.on{flex:1 1 0;min-width:0;box-shadow:none}
+.booking-dialog-header strong{flex:1;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2;font-size:15px}
+.booking-dialog #nav{display:none!important}
+.booking-dialog .sticky{display:block;position:sticky;bottom:0;left:0;right:0;z-index:70;background:rgba(255,255,255,.98);border-top:1px solid var(--line);box-shadow:0 -10px 28px rgba(10,37,71,.12);transform:none}
+.booking-dialog .sticky[hidden]{display:none!important}
+.booking-dialog .sticky .dt{color:#0B6FC4;text-decoration:underline;font-weight:700}
+.booking-dialog .booking{padding-bottom:12px}
+.slot-address{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:12px 14px;border:1.5px solid #bfe6df;background:#effaf7;border-radius:14px;font-weight:700}
+.slot-address .ok{color:#0e786f;font-weight:900}
+.slot-address .link{margin-left:auto;flex:none}
+body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:none!important}
+@media(max-width:999px){
+  .help-fab{bottom:calc(var(--privacy-h,0px) + var(--dock-h,0px) + 14px)}
+  dialog.booking-dialog .sticky{position:fixed;bottom:0}
+  dialog.booking-dialog .booking{padding-bottom:110px}
+}
 </style>
 </head>
 <body data-boot="BOOTING">
@@ -2478,12 +2499,22 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
         >
           FR
         </button>
+
+        <span aria-hidden="true">|</span>
+
+        <button
+          type="button"
+          data-action="set-locale"
+          data-locale="es"
+        >
+          ES
+        </button>
       </div>
 
       <a
         class="landing-phone"
         href="tel:+15144448578"
-        aria-label="Call R2NETTE at 514 825 2825"
+        aria-label="Call R2NETTE at 514 444 8578"
       >
         <span aria-hidden="true">☎</span>
         <span>(514) 444-8578</span>
@@ -2719,6 +2750,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 
       <div class="step" data-step="slots">
         <h2 data-t="slots.title">Pick your cleaning time</h2>
+        <div class="found slot-address" id="slotAddress" hidden></div>
         <div class="days" id="days"></div>
         <div id="slotArea"></div>
       </div>
