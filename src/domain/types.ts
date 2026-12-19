@@ -229,6 +229,8 @@ export interface Promotion {
   stackable: boolean;
   /** Only eligible when the customer presents this promotion's code. */
   requiresCode?: boolean;
+  /** Credit applies to the cleaning-products line only, never the service. */
+  appliesToProducts?: boolean;
   active: boolean;
   ownerReviewRequired: boolean;
   description: string;

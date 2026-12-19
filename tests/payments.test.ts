@@ -398,9 +398,9 @@ d('stripe payments', () => {
     await setPolicy('FULL_PAYMENT');
     const claim = await claims.reserve({
       customerId,
-      promotionId: 'promo_new_basic',
+      promotionId: 'promo_first_products_12',
       promotionFamily: 'NEW_CUSTOMER',
-      amountCents: 1500,
+      amountCents: 1200,
       bookingId,
     });
     expect(await claims.isEligible(customerId)).toBe(false);
@@ -422,9 +422,9 @@ d('stripe payments', () => {
     await setPolicy('FULL_PAYMENT');
     await claims.reserve({
       customerId,
-      promotionId: 'promo_new_basic',
+      promotionId: 'promo_first_products_12',
       promotionFamily: 'NEW_CUSTOMER',
-      amountCents: 1500,
+      amountCents: 1200,
       bookingId,
     });
     const out = await payments.createPaymentIntentForBooking({ bookingId, customerId });

@@ -260,7 +260,7 @@ background:
 .fam-go{position:relative;font-size:22px;opacity:.75}
 
 .opts{display:grid;gap:10px}
-.opts.tiles{grid-template-columns:repeat(2,1fr)}
+.opts.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:620px){.opts.tiles{grid-template-columns:repeat(4,1fr)}}
 .opt{position:relative;display:flex;gap:13px;align-items:flex-start;background:#fff;border:1.5px solid var(--line);
 border-radius:var(--r);padding:17px;text-align:left;width:100%;
@@ -1099,9 +1099,19 @@ footer .f-in{position:relative;max-width:1160px;margin:0 auto}
 
 @media (max-width: 860px) {
   .desktop-navigation,
-  .landing-language,
   .landing-book-button {
     display: none;
+  }
+
+  .landing-language {
+    padding: 0 8px;
+    min-height: 38px;
+  }
+
+  .landing-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 
   .mobile-menu-button {
@@ -2199,11 +2209,11 @@ background:#fff;display:grid;place-items:center;cursor:pointer;transition:transf
 .opt-t{font-size:15px}
 .tile{padding:10px 6px;gap:4px;min-height:64px;justify-content:center}
 .tile .ic{font-size:19px}
-.opts.tiles{grid-template-columns:repeat(3,1fr)}
-.property-size-grid{grid-template-columns:repeat(4,1fr)!important}
+.opts.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.property-size-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
 .property-size-grid .tile{min-height:48px;padding:8px 4px}
 .property-size-grid .opt-t{font-size:15.5px;font-weight:700}
-@media(min-width:620px){.opts.tiles{grid-template-columns:repeat(6,1fr)}.property-size-grid{grid-template-columns:repeat(8,1fr)!important}}
+@media(min-width:620px){.opts.tiles{grid-template-columns:repeat(6,minmax(0,1fr))}.property-size-grid{grid-template-columns:repeat(8,minmax(0,1fr))!important}}
 #products{gap:8px}
 .kit{flex-direction:row;align-items:stretch;border-radius:16px}
 .kit-img{width:84px;min-height:84px;object-fit:cover;flex:none}
@@ -2422,7 +2432,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 #headerBack[hidden]{display:none}
 @media(max-width:700px){dialog.booking-dialog{height:100dvh;max-height:100dvh;margin:0;border-radius:0}}
 
-/* Coupon pop-up (Matt 2026-12-18 21:46): $15 fixed, real photo, FR/EN/ES */
+/* Coupon pop-up (Matt 2026-12-19 06:23): first-service products supplied, $12 credit = $13.80 with tax, real video FR/EN/ES */
 .promo15{padding:0 24px 20px;overflow:hidden}
 .promo15-img{display:block;width:calc(100% + 48px);margin:0 -24px 16px;height:170px;object-fit:cover}
 .promo15-lang{display:flex;gap:4px;margin-bottom:12px}
@@ -2449,10 +2459,48 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 .slot-address .ok{color:#0e786f;font-weight:900}
 .slot-address .link{margin-left:auto;flex:none}
 body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:none!important}
+/* Final proof 23:29: no clipped home cards, Continue visibly disabled. */
+.booking-dialog .opts.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.booking-dialog .opt{min-width:0}
+.booking-dialog .opt-t{overflow-wrap:anywhere}
+.booking-dialog .sticky .btn-primary:disabled{opacity:.45;box-shadow:none}
 @media(max-width:999px){
   .help-fab{bottom:calc(var(--privacy-h,0px) + var(--dock-h,0px) + 14px)}
   dialog.booking-dialog .sticky{position:fixed;bottom:0}
   dialog.booking-dialog .booking{padding-bottom:110px}
+}
+
+/* Matt 2026-12-19 corrections: speaking videos, one-screen property,
+   sharp confirmation + dashboard entry. */
+.promo15-media{margin:0 -24px 14px;background:#071d35}
+.promo15-media .promo15-img{width:100%;margin:0;height:min(42dvh,330px);object-fit:cover;object-position:center 28%}
+.promo15-logo{position:absolute;top:14px;left:16px;width:132px;max-width:42%;filter:drop-shadow(0 2px 8px rgba(0,0,0,.45))}
+.promo15-sound{position:absolute;right:14px;bottom:48px;border:0;border-radius:999px;padding:11px 16px;background:#fff;color:#0a2547;font-weight:850;box-shadow:0 8px 24px rgba(0,0,0,.28);cursor:pointer}
+.promo15-caption{bottom:16px;font-size:16px;padding:0 14px}
+.confirm-logo{display:block;width:min(220px,72%);margin:0 auto 18px}
+.confirm-next{display:grid;gap:3px;margin:16px 0 0;padding:15px 17px;border:1px solid #bfe3dc;border-radius:16px;background:#effaf7;color:#0a2547}
+.confirm-next span{color:#54708c;font-size:14px;line-height:1.45}
+.conf-actions .confirm-manage{grid-column:1/-1;justify-content:center;min-height:56px;font-size:17px}
+@media(max-width:700px){
+  .booking-dialog .step[data-step="property"] h2{font-size:23px;margin-bottom:8px}
+  .booking-dialog .step[data-step="property"] .property-grid{gap:7px}
+  .booking-dialog .step[data-step="property"] .property-grid .opt{min-height:72px;padding:7px 4px;border-radius:14px;gap:3px}
+  .booking-dialog .step[data-step="property"] .property-grid .ic{width:32px;height:32px;border-radius:10px}
+  .booking-dialog .step[data-step="property"] .property-grid .ic svg{width:19px;height:19px}
+  .booking-dialog .step[data-step="property"] .property-grid .opt-t{font-size:13.5px;line-height:1.1}
+  .booking-dialog .step[data-step="property"] #propDetail{margin-top:10px!important;padding-top:0}
+  .booking-dialog .step[data-step="property"] .eyebrow{margin-bottom:6px}
+  .booking-dialog .step[data-step="property"] .property-size-grid{gap:6px}
+  .booking-dialog .step[data-step="property"] .property-size-grid .tile{min-height:42px;padding:5px 2px;border-radius:11px}
+  .booking-dialog .step[data-step="property"] .property-size-grid .opt-t{font-size:14px}
+  .booking-dialog .step[data-step="property"] .property-numbers{margin-top:8px;gap:8px;grid-template-columns:1fr 1fr}
+  .booking-dialog .step[data-step="property"] .property-numbers .inp{min-height:42px;padding:8px 10px}
+  .booking-dialog .step[data-step="property"] .rental-question{margin-top:10px;padding:10px 12px;border-radius:14px;gap:10px;align-items:center;flex-direction:row}
+  .booking-dialog .step[data-step="property"] .rental-question strong{font-size:13.5px}
+  .booking-dialog .step[data-step="property"] .rental-question span{font-size:11.5px;margin-top:1px;line-height:1.3}
+  .booking-dialog .step[data-step="property"] .rental-options{width:auto}
+  .booking-dialog .step[data-step="property"] .rental-options button{min-width:54px;padding:8px 10px}
+  .booking-dialog .step[data-step="property"] .step-section-note{margin-top:8px;padding:10px 12px}
 }
 </style>
 </head>
@@ -2613,7 +2661,7 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
           <p class="landing-promotion-value">
             <span data-t="hero.offerPrefix">Up to</span>
             <strong id="promoValue">—</strong>
-            <span data-t="hero.offerSuffix">off your first clean</span>
+            <span data-t="hero.offerSuffix">value — cleaning products supplied on your first service</span>
           </p>
         </div>
       </div>
@@ -2853,21 +2901,21 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
 <div class="scrim" id="sheet">
   
 <dialog id="promo15" class="promo15" aria-labelledby="promo15Title">
-  <div class="promo15-media"><video class="promo15-img" src="https://videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4" poster="https://images.pexels.com/videos/9473221/pexels-photo-9473221.jpeg?cs=tinysrgb&w=540" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video><div class="promo15-caption" id="promo15Caption">A clean home, effortlessly.</div></div>
+  <div class="promo15-media"><video id="promo15Video" class="promo15-img" src="/assets/video/promo12-en.mp4" poster="/assets/services/basic.jpg" autoplay muted playsinline preload="auto" aria-label="R2NETTE cleaning video"></video><img class="promo15-logo" src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE"><button type="button" class="promo15-sound" id="promo15Sound" data-action="promo15-sound" aria-pressed="false">🔊 Listen</button><div class="promo15-caption" id="promo15Caption">A clean home, effortlessly.</div></div>
   <button type="button" class="promo15-x" data-action="promo15-close" aria-label="Close">✕</button>
   <div class="promo15-lang" role="group" aria-label="Language / Langue / Idioma">
     <button type="button" data-action="promo15-lang" data-lang="fr">FR</button>
     <button type="button" data-action="promo15-lang" data-lang="en">EN</button>
     <button type="button" data-action="promo15-lang" data-lang="es">ES</button>
   </div>
-  <div class="promo15-badge">−15 $</div>
-  <h2 id="promo15Title">Get $15 off your first service</h2>
-  <p id="promo15Sub">Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.</p>
+  <div class="promo15-badge" id="promo15Badge">$13.80 value</div>
+  <h2 id="promo15Title">First service: we supply the cleaning products</h2>
+  <p id="promo15Sub">Join by email and we apply a $12 credit toward cleaning products on your first service — a $13.80 value with GST/QST included. Once per customer.</p>
   <label class="fl" for="promo15Email" id="promo15EmailLabel">Your email</label>
   <input class="inp" id="promo15Email" type="email" autocomplete="email" placeholder="you@example.com">
   <label class="promo15-consent"><input type="checkbox" id="promo15Consent"> <span id="promo15ConsentText">Yes, email me offers from R2NETTE. I can unsubscribe anytime.</span></label>
   <div class="err" id="promo15Err" hidden></div>
-  <button type="button" class="btn btn-primary full" data-action="promo15-submit" id="promo15Cta">Apply my $15 off</button>
+  <button type="button" class="btn btn-primary full" data-action="promo15-submit" id="promo15Cta">Apply my $12 products credit</button>
   <p class="promo15-phone"><span id="promo15PhoneText">For more information, contact us by phone:</span> <a href="tel:+15144448578">514-444-8578</a></p>
   <button type="button" class="link promo15-no" data-action="promo15-close" id="promo15No">No thanks</button>
 </dialog>

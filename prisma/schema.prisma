@@ -1345,9 +1345,9 @@ model EmailLead {
   id          String   @id @default(uuid())
   email       String   @unique
   locale      String   @default("fr")
-  source      String   @default("POPUP_15")
+  source      String   @default("POPUP_PRODUCTS_12")
   consentAt   DateTime
-  promoCode   String   @default("BIENVENUE15")
+  promoCode   String   @default("BIENVENUE12")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
