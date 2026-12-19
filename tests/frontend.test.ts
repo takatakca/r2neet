@@ -778,4 +778,24 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain('document.body.append(dlg)');
     expect(main).toContain('setTimeout(maybeShowPromo15, 3000)');
   });
+
+  it('mobile polish 20:03: scroll-fade pill, day contrast, FR families, exact total', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const consent = readFileSync(new URL('../web/src/lib/consent.css', import.meta.url), 'utf8');
+    // Help pill + cookie tab fade while scrolling, return at rest.
+    expect(main).toContain("classList.add('is-scrolling')");
+    expect(html).toContain('body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0');
+    expect(consent).toContain('.privacy-manage{transition:opacity');
+    // Selected day chip: white text on blue.
+    expect(html).toContain('.day[aria-pressed="true"] .w,.day[aria-pressed="true"] .d{color:#fff}');
+    // FR: render() re-renders families/durations so no English labels remain.
+    expect(main).toContain("if (shown.has('service')) renderFamilies();");
+    // Exact total immediately, no rolling intermediate total.
+    expect(main).not.toContain('countMoney');
+    expect(main).toContain('tot.textContent = formatMoney(quote.grandTotalCents, locale)');
+    // Promo15: first visit once, refusal remembered.
+    expect(main).toContain("localStorage.getItem(PROMO15_KEY + '_done')");
+    expect(main).toContain("localStorage.setItem(PROMO15_KEY + '_done', '1')");
+  });
 });

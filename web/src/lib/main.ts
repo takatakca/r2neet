@@ -170,27 +170,6 @@ async function installApp(): Promise<void> {
   }
 }
 
-/**
- * Roll a money value from its previous number to the new one.
- *
- * The price is the emotional centre of this flow, so it should never snap.
- * Reduced-motion users get the final value immediately.
- */
-function countMoney(el: HTMLElement, from: number, to: number, ms = 520): void {
-  if (reduceMotion() || from === to) {
-    el.textContent = formatMoney(to, locale);
-    return;
-  }
-  const started = performance.now();
-  const step = (now: number) => {
-    const t = Math.min(1, (now - started) / ms);
-    const eased = 1 - Math.pow(1 - t, 3);
-    el.textContent = formatMoney(Math.round(from + (to - from) * eased), locale);
-    if (t < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
 /** One-shot class used to pulse an element when its value changes. */
 function pulse(el: Element | null, cls = 'pulse', ms = 520): void {
   if (!el || reduceMotion()) return;
@@ -871,11 +850,13 @@ function renderLedger(): void {
 
   const changed = quote.grandTotalCents !== lastTotalCents;
   const ledgerTotal = $('ledgerTotal');
-  if (ledgerTotal) countMoney(ledgerTotal, lastTotalCents, quote.grandTotalCents);
+  // Exact total immediately: a rolling count shows false intermediate
+  // totals (137.90 $ on the way to 137.97 $) behind the pop-up.
+  if (ledgerTotal) ledgerTotal.textContent = formatMoney(quote.grandTotalCents, locale);
 
   sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;
   const tot = $('stickyTot');
-  if (tot) countMoney(tot, lastTotalCents, quote.grandTotalCents);
+  if (tot) tot.textContent = formatMoney(quote.grandTotalCents, locale);
   if (changed) {
     pulse(document.querySelector('.ledger'));
     pulse(sticky);
@@ -1365,6 +1346,9 @@ async function loadReviews(): Promise<void> {
 /* email signup popup: -15% first booking, once, never blocking        */
 /* ------------------------------------------------------------------ */
 
+// First visit once only: closing (Close / No thanks) writes _done, a code
+// or a known customer also suppresses it forever. Absence on a profile
+// that already closed it is the intended behaviour, not a bug.
 function maybeShowPromo15(): void {
   try {
     if (localStorage.getItem(PROMO15_KEY + '_done')) return;
@@ -1834,6 +1818,7 @@ function render(): void {
   // One continuous page: no Back button, earlier sections are right above.
   if (back) back.style.display = 'none';
 
+  if (shown.has('service')) renderFamilies();
   if (shown.has('property')) renderProperty();
   if (shown.has('products')) renderProducts();
   if (shown.has('frequency')) {
@@ -2456,6 +2441,14 @@ async function onAddressType(value: string): Promise<void> {
 
 export async function boot(): Promise<void> {
   installErrorBoundary();
+  // Floating help pill + cookie tab fade out while scrolling so they never
+  // sit on a heading or CTA; they return when scrolling rests.
+  let scrollRest: ReturnType<typeof setTimeout> | null = null;
+  addEventListener('scroll', () => {
+    document.body.classList.add('is-scrolling');
+    if (scrollRest) clearTimeout(scrollRest);
+    scrollRest = setTimeout(() => document.body.classList.remove('is-scrolling'), 650);
+  }, { passive: true });
   installDelegation();
   setupInstallExperience();
   setBoot('BOOTING');

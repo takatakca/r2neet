@@ -2343,6 +2343,11 @@ body.dock-nav .sticky,dialog.booking-dialog .sticky{bottom:calc(var(--privacy-h,
   body{padding-bottom:max(calc(var(--dock-h,0px) + 92px),calc(92px + env(safe-area-inset-bottom)))}
   .help-fab{bottom:max(calc(var(--dock-h,0px) + 12px),calc(16px + env(safe-area-inset-bottom)))}
 }
+/* Selected day chip: white text on the blue gradient (was dark on blue) */
+.day[aria-pressed="true"] .w,.day[aria-pressed="true"] .d{color:#fff}
+/* Floating pill/tab: discreet, fade while scrolling, back at rest */
+.help-fab{transition:opacity .25s ease,transform .25s ease;padding:10px 14px;font-size:13px}
+body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-events:none;transform:translateY(10px)}
 /* Property tiles: clean SVG icons, no emoji */
 .tile .ic svg{width:22px;height:22px;display:block;margin:0 auto}
 </style>
