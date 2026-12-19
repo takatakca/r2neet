@@ -7,11 +7,12 @@
  * wants English.
  */
 
-export type Locale = 'en' | 'fr';
+export type Locale = 'en' | 'fr' | 'es';
 
 export const LOCALES: { code: Locale; label: string }[] = [
   { code: 'en', label: 'EN' },
   { code: 'fr', label: 'FR' },
+  { code: 'es', label: 'ES' },
 ];
 
 const STORAGE_KEY = 'r2n_locale';
@@ -19,7 +20,7 @@ const STORAGE_KEY = 'r2n_locale';
 export function detectLocale(): Locale {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'en' || stored === 'fr') return stored;
+    if (stored === 'en' || stored === 'fr' || stored === 'es') return stored;
   } catch {
     /* private browsing */
   }
@@ -891,7 +892,45 @@ const fr: Dict = {
   'reprice.weeklyWins': 'Le rabais hebdomadaire vous fait économiser davantage aujourd\'hui; votre offre de bienvenue reste disponible.',
 };
 
-const DICTS: Record<Locale, Dict> = { en, fr };
+
+// Spanish booking menu (Matt 2026-12-18 21:51): core flow translated,
+// long-tail strings fall back to English via translate().
+const es: Dict = {
+  ...en,
+  'booking.title': 'Su limpieza, paso a paso', 'booking.help': '¿Necesita ayuda para reservar?',
+  'common.continue': 'Continuar', 'common.back': 'Atrás', 'common.yes': 'Sí', 'common.no': 'No',
+  'phase.service': 'Limpieza', 'phase.clean': 'Limpieza', 'phase.property': 'Vivienda', 'phase.home': 'Vivienda',
+  'phase.products': 'Productos', 'phase.frequency': 'Ritmo', 'phase.address': 'Dirección',
+  'phase.slots': 'Hora', 'phase.time': 'Hora', 'phase.details': 'Datos', 'phase.checkout': 'Confirmar',
+  'phase.confirm': 'Confirmar', 'phase.confirmation': 'Listo', 'phase.welcome': 'Bienvenido',
+  'service.title': '¿Qué tipo de limpieza?', 'service.sub': 'La básica mantiene su hogar. La profunda ataca lo acumulado.',
+  'service.hours': 'horas', 'service.perVisit': 'por visita',
+  'property.title': '¿Qué vamos a limpiar?', 'property.apartment': 'Apartamento', 'property.condo': 'Condominio',
+  'property.house': 'Casa', 'property.chalet': 'Chalet', 'property.commercial': 'Comercial', 'property.other': 'Otro',
+  'property.size': 'Tamaño', 'property.bedrooms': 'Habitaciones', 'property.bathrooms': 'Baños',
+  'products.title': '¿Quién trae los productos de limpieza?', 'products.sub': 'Necesitamos saber qué cargar.',
+  'products.client': 'Tengo mis productos', 'products.noNeed': 'No hace falta',
+  'frequency.title': '¿Con qué frecuencia?', 'frequency.sub': 'Los planes recurrentes bajan el precio en cada visita.',
+  'frequency.WEEKLY': 'Semanal', 'frequency.BIWEEKLY': 'Cada 2 semanas', 'frequency.MONTHLY': 'Mensual',
+  'addons.title': 'Añada un extra', 'addons.optional': 'Opcional',
+  'address.title': '¿Dónde limpiamos?', 'address.search': 'Empiece a escribir su dirección',
+  'address.found': 'Dirección encontrada', 'address.change': 'Cambiar',
+  'slots.title': 'Elija su hora de limpieza', 'slots.today': 'Hoy', 'slots.tomorrow': 'Mañana',
+  'slots.none': 'No hay horas libres ese día. Pruebe otra fecha.', 'slots.nextAvailable': 'Siguiente disponible',
+  'details.title': 'Casi listo', 'details.name': 'Nombre completo', 'details.email': 'Correo electrónico',
+  'checkout.title': 'Revisar y confirmar', 'checkout.confirm': 'Confirmar reserva', 'checkout.total': 'Total',
+  'pay.title': 'Pago', 'pay.card': 'Tarjeta de crédito', 'pay.interac': 'Transferencia Interac',
+  'ledger.title': 'Su precio', 'ledger.total': 'Total', 'ledger.youSave': 'USTED AHORRA',
+  'ledger.breakdown': 'Ver el detalle completo',
+  'extra.question': '¿Desea añadir otro empleado para el trabajo?', 'extra.accept': 'Aceptar', 'extra.decline': 'Rechazar',
+  'extra.yes': 'Sí, añadir un segundo empleado', 'extra.summary': '2.º empleado',
+  'guard.service': 'Elija un servicio para continuar.', 'guard.property': 'Elija su vivienda para continuar.',
+  'guard.products': 'Elija una opción de productos.', 'guard.frequency': 'Elija una frecuencia.',
+  'guard.address': 'Añada la dirección que limpiaremos.', 'guard.slots': 'Elija una hora.',
+  'guard.details': 'Añada su nombre y un correo válido.',
+};
+
+const DICTS: Record<Locale, Dict> = { en, fr, es };
 
 /** Translate with {placeholder} interpolation. Falls back to English. */
 export function translate(

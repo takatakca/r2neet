@@ -824,4 +824,15 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain('15 $ de descuento en su primer servicio');
     expect(html).not.toContain('Up to $20');
   });
+  it('coupon 21:51: FR/EN/ES video versions, phone line, ES menu', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const i18n = readFileSync(new URL('../web/src/i18n/index.ts', import.meta.url), 'utf8');
+    expect(main).toContain("Pour plus d'informations, contactez-nous par téléphone");
+    expect(main).toContain('Para más información, contáctenos por teléfono');
+    expect(main).toContain('For more information, contact us by phone');
+    expect(html).toContain('tel:+15144448578');
+    expect(i18n).toContain("export type Locale = 'en' | 'fr' | 'es';");
+    expect(i18n).toContain("'service.title': '¿Qué tipo de limpieza?'");
+  });
 });

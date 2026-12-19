@@ -1355,9 +1355,9 @@ async function loadReviews(): Promise<void> {
 type PromoLang = 'fr' | 'en' | 'es';
 let promoLang: PromoLang = 'en';
 const PROMO15_TEXT: Record<PromoLang, Record<string, string>> = {
-  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, non cumulable avec les autres offres.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15' },
-  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15' },
-  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, no acumulable con otras ofertas.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15' },
+  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, non cumulable avec les autres offres.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15', caption: 'Une maison propre, sans effort.', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
+  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15', caption: 'A clean home, effortlessly.', phone: 'For more information, contact us by phone:' },
+  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, no acumulable con otras ofertas.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15', caption: 'Un hogar limpio, sin esfuerzo.', phone: 'Para más información, contáctenos por teléfono:' },
 };
 function applyPromoLang(lang: PromoLang): void {
   promoLang = lang;
@@ -1366,6 +1366,7 @@ function applyPromoLang(lang: PromoLang): void {
   set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
   set('promo15EmailLabel', tx.email!); set('promo15ConsentText', tx.consent!);
   set('promo15Cta', tx.cta!); set('promo15No', tx.no!);
+  set('promo15Caption', tx.caption!); set('promo15PhoneText', tx.phone!);
   document.querySelectorAll<HTMLElement>('[data-action="promo15-lang"]').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
 }
@@ -1388,7 +1389,7 @@ function maybeShowPromo15(): void {
   // The dialog ships nested in the hidden sheet scrim; a modal inside a
   // display:none ancestor never paints. Hoist it to <body> first.
   if (dlg.parentElement !== document.body) document.body.append(dlg);
-  applyPromoLang(locale === 'fr' ? 'fr' : 'en');
+  applyPromoLang(locale);
   dlg.showModal();
 }
 
@@ -2006,7 +2007,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
   'promo15-submit': () => { void submitPromo15(); },
   'promo15-close': () => { closePromo15(true); },
-  'promo15-lang': (el) => { applyPromoLang(el.dataset.lang as PromoLang); },
+  'promo15-lang': (el) => { const l = el.dataset.lang as PromoLang; applyPromoLang(l); locale = l; persistLocale(locale); applyLocale(); },
 
   'pick-payment': (el) => {
     paymentChoice = el.dataset.payment === 'interac' ? 'interac' : 'card';

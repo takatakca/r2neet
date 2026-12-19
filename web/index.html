@@ -2428,6 +2428,11 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 .promo15-lang{display:flex;gap:4px;margin-bottom:12px}
 .promo15-lang button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-weight:800;font-size:13px;cursor:pointer;min-height:34px}
 .promo15-lang button[aria-pressed="true"]{background:#0B6FC4;color:#fff;border-color:#0B6FC4}
+
+.promo15-media{position:relative}
+.promo15-caption{position:absolute;left:0;right:0;bottom:26px;text-align:center;color:#fff;font-weight:800;font-size:19px;text-shadow:0 2px 12px rgba(4,30,57,.75);pointer-events:none}
+.promo15-phone{text-align:center;font-size:14px;color:var(--muted);margin:14px 0 0}
+.promo15-phone a{font-weight:800;color:#0B6FC4;text-decoration:none;white-space:nowrap}
 </style>
 </head>
 <body data-boot="BOOTING">
@@ -2774,7 +2779,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 </section>
 </main>
 
-<dialog id="bookingDialog" class="booking-dialog" aria-labelledby="bookingDialogTitle"><div class="booking-dialog-header"><button type="button" id="headerBack" data-action="back" aria-label="Back / Retour" hidden>←</button><strong id="bookingDialogTitle" data-t="booking.title">Your cleaning, step by step</strong><span class="booking-dialog-tools"><span class="lang-switch" role="group" aria-label="Language / Langue"><button type="button" data-action="set-locale" data-locale="fr" aria-pressed="false">FR</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="false">EN</button></span><button type="button" data-action="close-booking" aria-label="Close / Fermer" title="Close / Fermer">✕</button></span></div><div id="bookingMount"></div></dialog>
+<dialog id="bookingDialog" class="booking-dialog" aria-labelledby="bookingDialogTitle"><div class="booking-dialog-header"><button type="button" id="headerBack" data-action="back" aria-label="Back / Retour" hidden>←</button><strong id="bookingDialogTitle" data-t="booking.title">Your cleaning, step by step</strong><span class="booking-dialog-tools"><span class="lang-switch" role="group" aria-label="Language / Langue"><button type="button" data-action="set-locale" data-locale="fr" aria-pressed="false">FR</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="false">EN</button><button type="button" data-action="set-locale" data-locale="es" aria-pressed="false">ES</button></span><button type="button" data-action="close-booking" aria-label="Close / Fermer" title="Close / Fermer">✕</button></span></div><div id="bookingMount"></div></dialog>
 <footer>
   <div class="f-sky" aria-hidden="true"><svg viewBox="0 0 1200 150" preserveAspectRatio="none"><g fill="currentColor">
     <rect x="40" y="86" width="34" height="64"/><rect x="90" y="54" width="26" height="96"/>
@@ -2816,7 +2821,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 <div class="scrim" id="sheet">
   
 <dialog id="promo15" class="promo15" aria-labelledby="promo15Title">
-  <video class="promo15-img" src="https://videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4" poster="https://images.pexels.com/videos/9473221/pexels-photo-9473221.jpeg?cs=tinysrgb&w=540" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
+  <div class="promo15-media"><video class="promo15-img" src="https://videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4" poster="https://images.pexels.com/videos/9473221/pexels-photo-9473221.jpeg?cs=tinysrgb&w=540" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video><div class="promo15-caption" id="promo15Caption">A clean home, effortlessly.</div></div>
   <button type="button" class="promo15-x" data-action="promo15-close" aria-label="Close">✕</button>
   <div class="promo15-lang" role="group" aria-label="Language / Langue / Idioma">
     <button type="button" data-action="promo15-lang" data-lang="fr">FR</button>
@@ -2831,6 +2836,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
   <label class="promo15-consent"><input type="checkbox" id="promo15Consent"> <span id="promo15ConsentText">Yes, email me offers from R2NETTE. I can unsubscribe anytime.</span></label>
   <div class="err" id="promo15Err" hidden></div>
   <button type="button" class="btn btn-primary full" data-action="promo15-submit" id="promo15Cta">Apply my $15 off</button>
+  <p class="promo15-phone"><span id="promo15PhoneText">For more information, contact us by phone:</span> <a href="tel:+15144448578">514-444-8578</a></p>
   <button type="button" class="link promo15-no" data-action="promo15-close" id="promo15No">No thanks</button>
 </dialog>
 <div class="sheet" role="dialog" aria-modal="true">
