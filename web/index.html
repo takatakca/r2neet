@@ -34,7 +34,7 @@
   "url": "https://r2nette.ca/",
   "image": "https://r2nette.ca/assets/hero.jpg",
   "logo": "https://r2nette.ca/assets/brand/r2nette-logo.svg",
-  "telephone": "+1-514-825-2825",
+  "telephone": "+1-514-444-8578",
   "description": "Professional home cleaning in Montréal, Laval and surrounding areas.",
   "areaServed": [
     { "@type": "City", "name": "Montréal" },
@@ -2317,8 +2317,11 @@ border-radius:50%;background:#fff;cursor:pointer;font-size:15px}
 .extra-pop-check{display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;min-height:56px;font-weight:700;font-size:15.5px}
 .extra-pop-check input{width:24px;height:24px;flex:none;accent-color:#0B6FC4}
 .extra-pop-max{color:var(--muted);font-size:13px;margin:10px 2px 0}
-.extra-pop-actions{display:flex;gap:10px;margin-top:18px}
-.extra-pop-actions .btn{flex:1;min-height:52px;font-size:16px}
+.extra-pop-actions{display:flex;gap:10px;margin-top:18px;position:sticky;bottom:0;background:#fff;padding:10px 0 calc(2px + env(safe-area-inset-bottom))}
+.extra-pop-actions .btn{flex:1;min-width:0;min-height:54px;font-size:16px;padding:14px 10px}
+/* Decline was white-on-white (.btn-ghost is for dark bars): dark outline on the white sheet, both buttons visible together on a phone. */
+.sheet .btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
+.sheet{max-height:min(92dvh,92vh)}
 /* Product cards: real product photos + clear "no need" badge */
 .kit-media{position:relative;flex:none;display:block}
 .kit-img.own{object-position:50% 82%}
@@ -2329,9 +2332,17 @@ border-radius:50%;background:#fff;cursor:pointer;font-size:15px}
 .booking-dialog-tools{flex-wrap:wrap;justify-content:flex-end}
 .lang-switch{flex:none}
 .booking-dialog-tools [data-action="close-booking"]{white-space:nowrap}
-/* Cookie bar height is published as --privacy-h: sticky sits above it */
+/* Cookie bar + dock nav heights are published: sticky sits above both,
+   so YOU SAVE / total are never clipped by the Continue dock. */
 .sticky{bottom:var(--privacy-h,0px)}
-dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
+body.dock-nav .sticky,dialog.booking-dialog .sticky{bottom:calc(var(--privacy-h,0px) + var(--dock-nav-h,0px))}
+.sticky .sv{line-height:1.35}
+@media(max-width:999px){
+  /* Help pill + cookie tab sit above the dock; page gets room to scroll
+     clear of them so headings are never trapped underneath. */
+  body{padding-bottom:max(calc(var(--dock-h,0px) + 92px),calc(92px + env(safe-area-inset-bottom)))}
+  .help-fab{bottom:max(calc(var(--dock-h,0px) + 12px),calc(16px + env(safe-area-inset-bottom)))}
+}
 /* Property tiles: clean SVG icons, no emoji */
 .tile .ic svg{width:22px;height:22px;display:block;margin:0 auto}
 </style>
@@ -2383,11 +2394,11 @@ dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
 
       <a
         class="landing-phone"
-        href="tel:+15148252825"
+        href="tel:+15144448578"
         aria-label="Call R2NETTE at 514 825 2825"
       >
         <span aria-hidden="true">☎</span>
-        <span>(514) 825-2825</span>
+        <span>(514) 444-8578</span>
       </a>
 
       <button
@@ -2429,7 +2440,7 @@ dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
     </button>
     <button type="button" data-action="install-app" class="pwa-install" hidden data-t="pwa.install">Install app</button>
     <a href="/account" data-t="nav.account">Account</a>
-    <a href="tel:+15148252825">(514) 825-2825</a>
+    <a href="tel:+15144448578">(514) 444-8578</a>
   </nav>
 </header>
 
@@ -2465,7 +2476,7 @@ dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
 
         <a
           class="landing-call-action"
-          href="tel:+15148252825"
+          href="tel:+15144448578"
         >
           <span aria-hidden="true">☎</span>
           <span data-t="hero.call">Call R2NETTE</span>
@@ -2660,7 +2671,7 @@ dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
         <button class="btn btn-ghost" id="backBtn" data-action="back" data-t="common.back">Back</button>
         <button class="btn btn-primary" style="flex:1" data-action="next" data-t="common.continue">Continue</button>
       </div>
-      <div class="booking-support"><span data-t="booking.help">Need help booking?</span> <a href="tel:+15148252825">(514) 825-2825</a></div>
+      <div class="booking-support"><span data-t="booking.help">Need help booking?</span> <a href="tel:+15144448578">(514) 444-8578</a></div>
     </div>
 
     <aside>
@@ -2701,7 +2712,7 @@ dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
       onerror="this.style.display='none'">
     <nav class="footer-links" aria-label="R2NETTE"><a href="/commercial" data-t="nav.commercial">Commercial</a><a href="/account" data-t="nav.account">Account</a><a href="/privacy" data-t="footer.privacy">Privacy</a><a href="/terms" data-t="footer.terms">Terms</a><a href="mailto:r2nette.ca@gmail.com">r2nette.ca@gmail.com</a></nav><nav class="footer-links" id="socialProfiles" aria-label="Social media"></nav><div><span data-t="footer.line">Professional cleaning · Montréal</span></div>
     <div style="margin-top:10px"><span data-t="brand.tagline">Serving Montréal, Laval and surrounding areas</span></div>
-    <div style="margin-top:10px"><a href="tel:+15148252825" id="footPhone">(514) 825-2825</a> ·
+    <div style="margin-top:10px"><a href="tel:+15144448578" id="footPhone">(514) 444-8578</a> ·
       <a href="https://www.r2nette.ca" rel="noopener">r2nette.ca</a></div>
   </div>
 </footer>

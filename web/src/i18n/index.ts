@@ -185,10 +185,10 @@ const en: Dict = {
   'address.unit': 'Unit / apartment (optional)',
   'address.change': 'Change',
   'address.confirming': 'Checking your price…',
-  'address.lookupOff': 'Online address search is not available yet. Call (514) 825-2825 and we will book your cleaning by phone.',
-  'error.ROUTES_NO_ROUTE': 'We could not work out the trip to that address online. Call (514) 825-2825 and we will finish your booking by phone.',
-  'error.ROUTES_ERROR': 'We could not work out the trip to that address online. Call (514) 825-2825 and we will finish your booking by phone.',
-  'error.PLACES_ERROR': 'Address search had a problem. Try again, or call (514) 825-2825 and we will book your cleaning by phone.',
+  'address.lookupOff': 'Online address search is not available yet. Call (514) 444-8578 and we will book your cleaning by phone.',
+  'error.ROUTES_NO_ROUTE': 'We could not work out the trip to that address online. Call (514) 444-8578 and we will finish your booking by phone.',
+  'error.ROUTES_ERROR': 'We could not work out the trip to that address online. Call (514) 444-8578 and we will finish your booking by phone.',
+  'error.PLACES_ERROR': 'Address search had a problem. Try again, or call (514) 444-8578 and we will book your cleaning by phone.',
 
   'slots.title': 'When should we come?',
   'slots.loading': 'Finding open times…',
@@ -418,7 +418,7 @@ const en: Dict = {
   'boot.loading': 'Loading your booking…',
   'boot.unavailableTitle': 'Booking is temporarily unavailable.',
   'boot.unavailableBody': "Please try again, or call us and we'll book it for you.",
-  'boot.call': 'Call (514) 825-2825',
+  'boot.call': 'Call (514) 444-8578',
   'products.na': "This service doesn't use a product kit.",
   'address.found': 'Home found',
   'reviews.title': 'What customers say',
@@ -436,7 +436,7 @@ const en: Dict = {
   'concierge.bookUsual': 'Book my usual cleaning',
   'concierge.callMe': 'Call me',
   'concierge.talkToSomeone': 'Talk to someone',
-  'concierge.noAi': 'You can also call us directly at (514) 825-2825.',
+  'concierge.noAi': 'You can also call us directly at (514) 444-8578.',
   'callback.title': 'We\'ll call you',
   'callback.sub': 'Tell us when and someone from R2NETTE will get in touch.',
   'callback.using': 'We\'ll call',
@@ -609,10 +609,10 @@ const fr: Dict = {
   'address.unit': 'Unité / appartement (facultatif)',
   'address.change': 'Modifier',
   'address.confirming': 'Calcul de votre prix…',
-  'address.lookupOff': 'La recherche d’adresse en ligne n’est pas encore offerte. Appelez le (514) 825-2825 et nous réserverons votre ménage par téléphone.',
-  'error.ROUTES_NO_ROUTE': 'Nous n’avons pas pu calculer le trajet jusqu’à cette adresse en ligne. Appelez le (514) 825-2825 et nous finaliserons votre réservation par téléphone.',
-  'error.ROUTES_ERROR': 'Nous n’avons pas pu calculer le trajet jusqu’à cette adresse en ligne. Appelez le (514) 825-2825 et nous finaliserons votre réservation par téléphone.',
-  'error.PLACES_ERROR': 'La recherche d’adresse a eu un problème. Réessayez, ou appelez le (514) 825-2825 et nous réserverons votre ménage par téléphone.',
+  'address.lookupOff': 'La recherche d’adresse en ligne n’est pas encore offerte. Appelez le (514) 444-8578 et nous réserverons votre ménage par téléphone.',
+  'error.ROUTES_NO_ROUTE': 'Nous n’avons pas pu calculer le trajet jusqu’à cette adresse en ligne. Appelez le (514) 444-8578 et nous finaliserons votre réservation par téléphone.',
+  'error.ROUTES_ERROR': 'Nous n’avons pas pu calculer le trajet jusqu’à cette adresse en ligne. Appelez le (514) 444-8578 et nous finaliserons votre réservation par téléphone.',
+  'error.PLACES_ERROR': 'La recherche d’adresse a eu un problème. Réessayez, ou appelez le (514) 444-8578 et nous réserverons votre ménage par téléphone.',
 
   'slots.title': 'Quand devons-nous venir?',
   'slots.loading': 'Recherche des plages libres…',
@@ -841,7 +841,7 @@ const fr: Dict = {
   'boot.loading': 'Chargement de votre réservation…',
   'boot.unavailableTitle': 'La réservation est temporairement indisponible.',
   'boot.unavailableBody': 'Réessayez, ou appelez-nous et nous réserverons pour vous.',
-  'boot.call': 'Appeler (514) 825-2825',
+  'boot.call': 'Appeler (514) 444-8578',
   'products.na': "Ce service n'utilise pas de trousse de produits.",
   'address.found': 'Adresse trouvée',
   'reviews.title': 'Ce que disent nos clients',
@@ -859,7 +859,7 @@ const fr: Dict = {
   'concierge.bookUsual': 'Réserver mon ménage habituel',
   'concierge.callMe': 'Appelez-moi',
   'concierge.talkToSomeone': 'Parler à quelqu\'un',
-  'concierge.noAi': 'Vous pouvez aussi nous appeler au (514) 825-2825.',
+  'concierge.noAi': 'Vous pouvez aussi nous appeler au (514) 444-8578.',
   'callback.title': 'Nous vous appellerons',
   'callback.sub': 'Dites-nous quand et quelqu\'un de R2NETTE vous contactera.',
   'callback.using': 'Nous appellerons le',
@@ -923,7 +923,7 @@ export function formatMoney(cents: number, locale: Locale): string {
   return cents < 0 ? `-${formatted}` : formatted;
 }
 
-/** (514) 825-2825 while typing, without making anyone type +1. */
+/** (514) 444-8578 while typing, without making anyone type +1. */
 export function formatPhoneInput(raw: string): string {
   const d = raw.replace(/\D/g, '').replace(/^1/, '').slice(0, 10);
   if (d.length <= 3) return d;

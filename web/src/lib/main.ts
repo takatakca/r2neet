@@ -366,8 +366,8 @@ function serviceDisplayName(s: ServiceOption): string {
           ? 'Grand ménage'
           : 'Femme de ménage'
         : s.categoryId === 'cat_deep'
-          ? 'Deep cleaning'
-          : 'Cleaning';
+          ? 'Deep clean'
+          : 'Basic clean';
     return hrs ? `${base} — ${hrs} ${t('service.hours')}` : base;
   }
   return s.name[locale] ?? s.name.en;
@@ -432,6 +432,7 @@ function settleExtraPopup(accepted: boolean): void {
   saveDraft(S);
   closeSheet();
   render();
+  void refreshQuote();
   const resolve = extraPopupResolve;
   extraPopupResolve = null;
   resolve?.(S.extraCleaner === true);
@@ -832,6 +833,11 @@ function renderLedger(): void {
   if (!quote) {
     box.innerHTML = `<div class="empty">${esc(t('ledger.empty'))}</div>`;
     sticky.hidden = true;
+    const staleTot = $('stickyTot');
+    if (staleTot) staleTot.textContent = '—';
+    const staleSave = $('stickySave');
+    if (staleSave) staleSave.hidden = true;
+    lastTotalCents = 0;
     return;
   }
   let h = '<div class="lines">';
@@ -1178,7 +1184,7 @@ function renderConfirmation(b: Booking): void {
     </div>
     <div class="conf-actions">
       <button class="btn btn-ghost" data-action="download-ics">${esc(t('confirm.calendar'))}</button>
-      <a class="btn btn-ghost" href="tel:+15148252825">${esc(t('confirm.call'))}</a>
+      <a class="btn btn-ghost" href="tel:+15144448578">${esc(t('confirm.call'))}</a>
       <button class="btn btn-primary" data-action="book-another">${esc(t('confirm.another'))}</button>
     </div>`;
   // Once booked, the live price panel and sticky bar have no job left.
@@ -1242,7 +1248,7 @@ function openCallback(): void {
     <p class="s">${esc(t('callback.sub'))}</p>
     ${phone ? `<div class="note">${esc(t('callback.using'))} <b>${esc(maskPhoneDisplay(phone))}</b></div>`
             : `<label class="fl" for="cbPhone">${esc(t('otp.phone'))}</label>
-               <input class="inp" id="cbPhone" type="tel" inputmode="tel" placeholder="(514) 825-2825">`}
+               <input class="inp" id="cbPhone" type="tel" inputmode="tel" placeholder="(514) 444-8578">`}
     <div class="quick">
       <button class="quick-a" data-action="callback-now">${esc(t('callback.now'))}</button>
       <button class="quick-a" data-action="callback-5">${esc(t('callback.soon'))}</button>
@@ -1818,9 +1824,11 @@ function render(): void {
   }
   const nav = $('nav');
   if (nav) {
-    nav.style.display = ['service', 'welcome', 'confirmation', 'checkout'].includes(S.step)
-      ? 'none'
-      : 'flex';
+    const dialogOpen = ($('bookingDialog') as HTMLDialogElement | null)?.open === true;
+    nav.style.display =
+      !dialogOpen || ['service', 'welcome', 'confirmation', 'checkout'].includes(S.step)
+        ? 'none'
+        : 'flex';
   }
   const back = $('backBtn');
   // One continuous page: no Back button, earlier sections are right above.
@@ -1892,6 +1900,9 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     document.querySelector<HTMLElement>('.help-fab')?.style.removeProperty('display');
     const sticky = $('sticky');
     if (sticky) sticky.hidden = true;
+    const nav = $('nav');
+    if (nav) nav.style.display = 'none';
+    syncDock();
   },
 
   'pick-family': (el) => {
@@ -1930,10 +1941,9 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   if (S.serviceOptionId !== nextServiceId) {
     quote = null;
     S.serviceOptionId = nextServiceId;
-    S.productSupplyOption = null;
-    S.addressId = null;
-    S.addressPlaceId = null;
-    S.addressSummary = null;
+    // Keep products/address already chosen: reopening Clean to change
+    // duration/service must never lose selections, and the quote must
+    // recalculate immediately after Accept/Decline (proof 2026-12-18).
     S.slotStartAt = null;
     hold = null;
     selectedDay = null;

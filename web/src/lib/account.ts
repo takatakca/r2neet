@@ -120,7 +120,7 @@ function bookingCard(b: AccountBooking, hero = false): string {
     ? `<div class="acts">
         ${b.canReschedule ? `<button class="btn btn-ghost" data-action="reschedule" data-id="${b.id}">${esc(t('account.reschedule'))}</button>` : ''}
         ${b.canCancel ? `<button class="btn ${hero ? 'btn-ghost' : 'btn-danger'}" data-action="cancel" data-id="${b.id}">${esc(t('account.cancel'))}</button>` : ''}
-        ${b.withinCutoff ? `<a class="btn btn-ghost" href="tel:+15148252825">${esc(t('account.callToChange'))}</a>` : ''}
+        ${b.withinCutoff ? `<a class="btn btn-ghost" href="tel:+15144448578">${esc(t('account.callToChange'))}</a>` : ''}
       </div>`
     : '';
   const cutoffNote = b.withinCutoff
