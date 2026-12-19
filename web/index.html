@@ -2310,12 +2310,30 @@ border-radius:50%;background:#fff;cursor:pointer;font-size:15px}
   .landing-hero h1{font-size:35px}
 }
 
-/* Small second-employee checkbox (Matt 2026-12-18 18:03) — not a tile. */
-.extra-check{display:flex;align-items:center;gap:10px;margin-top:10px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;min-height:48px}
-.extra-check input{width:22px;height:22px;flex-shrink:0;accent-color:#0B6FC4}
-.extra-q{font-weight:600;font-size:14.5px}
-.extra-p{margin-left:auto;color:var(--muted);font-size:13px;font-weight:600;text-align:right;white-space:nowrap}
-@media(max-width:560px){.extra-p{white-space:normal}}
+/* Second-employee pop-up (Matt 2026-12-18 18:59/19:00) — coordinated
+   with the chosen service + duration, one price, Accept/Decline. */
+.extra-pop-for{color:var(--muted);font-size:13.5px;font-weight:600;margin:0 0 4px}
+.extra-pop h2{font-size:22px;line-height:1.25;margin:0 0 14px;padding-right:36px}
+.extra-pop-check{display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;min-height:56px;font-weight:700;font-size:15.5px}
+.extra-pop-check input{width:24px;height:24px;flex:none;accent-color:#0B6FC4}
+.extra-pop-max{color:var(--muted);font-size:13px;margin:10px 2px 0}
+.extra-pop-actions{display:flex;gap:10px;margin-top:18px}
+.extra-pop-actions .btn{flex:1;min-height:52px;font-size:16px}
+/* Product cards: real product photos + clear "no need" badge */
+.kit-media{position:relative;flex:none;display:block}
+.kit-img.own{object-position:50% 82%}
+.kit-noneed{position:absolute;left:6px;bottom:6px;display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.95);color:#B3261E;border:1.5px solid #B3261E;border-radius:999px;padding:2px 8px 2px 5px;font-size:11px;font-weight:800;line-height:1.4}
+.kit-noneed svg{width:14px;height:14px;flex:none}
+/* Booking header: FR/EN never covered by Save and close on a phone */
+.booking-dialog-header{flex-wrap:wrap;gap:8px 12px}
+.booking-dialog-tools{flex-wrap:wrap;justify-content:flex-end}
+.lang-switch{flex:none}
+.booking-dialog-tools [data-action="close-booking"]{white-space:nowrap}
+/* Cookie bar height is published as --privacy-h: sticky sits above it */
+.sticky{bottom:var(--privacy-h,0px)}
+dialog.booking-dialog .sticky{bottom:var(--privacy-h,0px)}
+/* Property tiles: clean SVG icons, no emoji */
+.tile .ic svg{width:22px;height:22px;display:block;margin:0 auto}
 </style>
 </head>
 <body data-boot="BOOTING">

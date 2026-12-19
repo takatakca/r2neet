@@ -21,6 +21,8 @@ import {
   type Booking,
 } from '../web/src/lib/api.js';
 import { api, ApiError } from '../web/src/lib/api.js';
+import { extraEmployeeOffer } from '../web/src/lib/extra-employee.js';
+
 
 /** Minimal localStorage for the node test environment. */
 function installStorage() {
@@ -716,5 +718,39 @@ describe('payment error mapping', () => {
 
   it('maps the reprice code to a review prompt, not an error', () => {
     expect(translate('en', mapPaymentError('QUOTE_REPRICE_REQUIRED'))).toMatch(/updated/i);
+  });
+});
+
+describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
+  it('coordinates one price with the chosen service and duration', () => {
+    expect(extraEmployeeOffer('cat_basic', 3)).toEqual({ rateCents: 3500, totalCents: 10500 });
+    expect(extraEmployeeOffer('cat_basic', 4)).toEqual({ rateCents: 3500, totalCents: 14000 });
+    expect(extraEmployeeOffer('cat_deep', 3)).toEqual({ rateCents: 4500, totalCents: 13500 });
+    expect(extraEmployeeOffer('cat_deep', 4)).toEqual({ rateCents: 4500, totalCents: 18000 });
+    expect(extraEmployeeOffer('cat_basic', 2)).toEqual({ rateCents: 3500, totalCents: 7000 });
+    expect(extraEmployeeOffer('cat_other', 3)).toBeNull();
+  });
+
+  it('is a pop-up with checkbox + Accept/Decline, not an inline checkbox', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('askExtraEmployee(service)');
+    expect(main).toContain('extra-accept');
+    expect(main).toContain('extra-decline');
+    expect(main).not.toContain('toggle-extra');
+    expect(main).not.toContain('extraCleanerHtml');
+  });
+
+  it('shows real eco product photos and a clear no-need own-products card', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('/assets/products/eco-products.svg');
+    expect(main).toContain('/assets/products/own-products.svg');
+    expect(main).toContain('kit-noneed');
+    expect(main).not.toContain("? '/assets/hero.jpg'");
+  });
+
+  it('promo15 dialog is hoisted out of the hidden scrim and retries', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('document.body.append(dlg)');
+    expect(main).toContain('setTimeout(maybeShowPromo15, 3000)');
   });
 });

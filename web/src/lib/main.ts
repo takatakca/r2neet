@@ -46,6 +46,7 @@ import {
   type Booking,
 } from './api.js';
 import { checkoutMode, mapPaymentError, type PaymentConfig } from './checkout.js';
+import { extraEmployeeOffer } from './extra-employee.js';
 
 type BootState = 'BOOTING' | 'READY' | 'API_UNAVAILABLE' | 'FRONTEND_ERROR';
 
@@ -252,6 +253,7 @@ function applyLocale(): void {
   const addr = $('addrInput') as HTMLInputElement | null;
   if (addr) addr.placeholder = t('address.search');
   render();
+  renderLedger();
 }
 
 /* ------------------------------------------------------------------ */
@@ -392,22 +394,47 @@ function clientServiceOptions(familyId: string): ServiceOption[] {
 }
 
 /**
- * Small second-employee checkbox (Matt 2026-12-18 18:03): not a big tile.
- * Appears once a duration is chosen. Basic +$35/h, Deep +$45/h, max 2 total.
+ * Second-employee POP-UP (Matt 2026-12-18 18:59 + 19:00): when the client
+ * clicks a duration, a pop-up coordinated with THAT choice appears — one
+ * price only, never both Basic and Deep. Basic +$35/h, Deep +$45/h,
+ * total for the chosen duration, maximum 2 employees. Checkbox, then
+ * Accept / Decline. Closing without a choice = no extra, flow continues.
  */
-function extraCleanerHtml(familyId: string): string {
-  if (familyId !== 'cat_basic' && familyId !== 'cat_deep') return '';
-  const sel = svc();
-  if (!sel || sel.categoryId !== familyId) return '';
-  const hrs = sel.appointmentDurationMinutes ? sel.appointmentDurationMinutes / 60 : 0;
-  const rateCents = familyId === 'cat_deep' ? 4500 : 3500;
-  const total = formatMoney(rateCents * hrs, locale);
-  const rate = formatMoney(rateCents, locale);
-  return `<label class="extra-check">
-    <input type="checkbox" data-action-change="toggle-extra" ${S.extraCleaner ? 'checked' : ''}>
-    <span class="extra-q">${esc(t('extra.question'))}</span>
-    <span class="extra-p">${esc(t('extra.rate', { rate }))} · ${esc(t('extra.total', { amount: total, h: hrs }))}</span>
-  </label>`;
+let extraPopupResolve: ((accepted: boolean) => void) | null = null;
+
+function askExtraEmployee(service: ServiceOption): Promise<boolean> {
+  const hrs = service.appointmentDurationMinutes ? service.appointmentDurationMinutes / 60 : 0;
+  const offer = extraEmployeeOffer(service.categoryId, hrs);
+  if (!offer || !hrs) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    extraPopupResolve = resolve;
+    openSheet(`
+      <div class="extra-pop">
+        <p class="extra-pop-for">${esc(t('extra.for', { service: serviceDisplayName(service) }))}</p>
+        <h2>${esc(t('extra.question'))}</h2>
+        <label class="extra-pop-check">
+          <input type="checkbox" id="extraPopCheck" ${S.extraCleaner ? 'checked' : ''}>
+          <span>${esc(t('extra.rate', { rate: formatMoney(offer.rateCents, locale) }))} · ${esc(t('extra.total', { amount: formatMoney(offer.totalCents, locale), h: hrs }))}</span>
+        </label>
+        <p class="extra-pop-max">${esc(t('extra.max'))}</p>
+        <div class="extra-pop-actions">
+          <button type="button" class="btn btn-ghost" data-action="extra-decline">${esc(t('extra.decline'))}</button>
+          <button type="button" class="btn btn-primary" data-action="extra-accept">${esc(t('extra.accept'))}</button>
+        </div>
+      </div>`);
+  });
+}
+
+function settleExtraPopup(accepted: boolean): void {
+  const check = document.getElementById('extraPopCheck') as HTMLInputElement | null;
+  S.extraCleaner = accepted && check?.checked === true;
+  S.slotStartAt = null;
+  saveDraft(S);
+  closeSheet();
+  render();
+  const resolve = extraPopupResolve;
+  extraPopupResolve = null;
+  resolve?.(S.extraCleaner === true);
 }
 
 function serviceOptionsHtml(familyId: string): string {
@@ -428,8 +455,7 @@ function serviceOptionsHtml(familyId: string): string {
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
-    '</div>' +
-    extraCleanerHtml(familyId)
+    '</div>'
   );
 }
 
@@ -519,13 +545,15 @@ function renderWelcome(): void {
 /* property / products / frequency                                     */
 /* ------------------------------------------------------------------ */
 
+const propSvg = (paths: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const PROPS = [
-  { id: 'apartment', ic: '🏢', k: 'property.apartment' },
-  { id: 'condo', ic: '🏙', k: 'property.condo' },
-  { id: 'house', ic: '🏡', k: 'property.house' },
-  { id: 'chalet', ic: '🌲', k: 'property.chalet' },
-  { id: 'commercial', ic: '🏬', k: 'property.commercial' },
-  { id: 'other', ic: '⌂', k: 'property.other' },
+  { id: 'apartment', ic: propSvg('<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/>'), k: 'property.apartment' },
+  { id: 'condo', ic: propSvg('<path d="M4 21V8l6-5v18M10 21V11l7-4v14M2 21h20"/><path d="M14 11h1M14 15h1"/>'), k: 'property.condo' },
+  { id: 'house', ic: propSvg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'), k: 'property.house' },
+  { id: 'chalet', ic: propSvg('<path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/>'), k: 'property.chalet' },
+  { id: 'commercial', ic: propSvg('<path d="M4 21V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v16"/><path d="M2 21h20M8 8h8M8 12h8M10 21v-4h4v4"/>'), k: 'property.commercial' },
+  { id: 'other', ic: propSvg('<circle cx="12" cy="12" r="9"/><path d="M12 8v.01M12 11v5"/>'), k: 'property.other' },
 ];
 
 function renderProperty(): void {
@@ -628,14 +656,16 @@ function renderProducts(): void {
     const price = option.amountCents === 0
       ? t('products.free')
       : `+${formatMoney(option.amountCents, locale)} <small>${esc(t('products.plusTax'))}</small>`;
+    // Real product photos (Matt 2026-12-18 18:59): green eco/biodegradable
+    // products when R2NETTE brings them; the client's own products at home
+    // with a clear "no need" badge when they supply their own.
     const img = clientSupplied
-      ? '/assets/hero.jpg'
-      : option.type === 'R2NETTE_DEEP'
-        ? '/assets/services/deep.jpg'
-        : '/assets/services/basic.jpg';
+      ? '/assets/products/own-products.svg'
+      : '/assets/products/eco-products.svg';
+    const alt = clientSupplied ? t('products.clientAlt') : t('products.ecoAlt');
     return `<button type="button" class="kit" data-action="pick-product" data-product="${esc(option.type)}"
       aria-pressed="${S.productSupplyOption === option.type}">
-      <img class="kit-img" src="${img}" alt="" loading="lazy" decoding="async">
+      <span class="kit-media"><img class="kit-img${clientSupplied ? ' own' : ''}" src="${img}" alt="${esc(alt)}" loading="lazy" decoding="async">${clientSupplied ? `<span class="kit-noneed" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.5l13 13"/></svg>${esc(t('products.noNeed'))}</span>` : ''}</span>
       <span class="kit-b"><span class="kit-t">${esc(title)}</span>
       <span class="kit-d">${esc(detail)}</span>
       <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span></span></button>`;
@@ -837,7 +867,7 @@ function renderLedger(): void {
   const ledgerTotal = $('ledgerTotal');
   if (ledgerTotal) countMoney(ledgerTotal, lastTotalCents, quote.grandTotalCents);
 
-  sticky.hidden = false;
+  sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;
   const tot = $('stickyTot');
   if (tot) countMoney(tot, lastTotalCents, quote.grandTotalCents);
   if (changed) {
@@ -1338,7 +1368,15 @@ function maybeShowPromo15(): void {
   const dlg = $('promo15') as HTMLDialogElement | null;
   if (!dlg || dlg.open) return;
   const bookingDialog = $('bookingDialog') as HTMLDialogElement | null;
-  if (bookingDialog?.open) return; // never interrupt an open booking
+  if (bookingDialog?.open) {
+    // Never interrupt an open booking — but do not lose the one showing:
+    // retry until the booking closes (first-visit guarantee).
+    setTimeout(maybeShowPromo15, 3000);
+    return;
+  }
+  // The dialog ships nested in the hidden sheet scrim; a modal inside a
+  // display:none ancestor never paints. Hoist it to <body> first.
+  if (dlg.parentElement !== document.body) document.body.append(dlg);
   dlg.showModal();
 }
 
@@ -1849,7 +1887,12 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   },
 
   'scroll-book': () => { openBooking(); },
-  'close-booking': () => { ($('bookingDialog') as HTMLDialogElement)?.close(); },
+  'close-booking': () => {
+    ($('bookingDialog') as HTMLDialogElement)?.close();
+    document.querySelector<HTMLElement>('.help-fab')?.style.removeProperty('display');
+    const sticky = $('sticky');
+    if (sticky) sticky.hidden = true;
+  },
 
   'pick-family': (el) => {
     const id = el.dataset.family;
@@ -1931,6 +1974,12 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   await refreshQuote();
 
   openBooking();
+  // Coordinated pop-up for the exact service + duration just clicked.
+  if (service.categoryId === 'cat_basic' || service.categoryId === 'cat_deep') {
+    await askExtraEmployee(service);
+    await refreshQuote();
+    if (selectedDay) void loadSlots();
+  }
   goTo('property');
 },
 
@@ -1949,8 +1998,12 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     render();
   },
 
+  'extra-accept': () => { settleExtraPopup(true); },
+  'extra-decline': () => { settleExtraPopup(false); },
+
   'close-sheet': () => {
-    closeSheet();
+    if (extraPopupResolve) settleExtraPopup(false);
+    else closeSheet();
   },
 
   goto: (el) => {
@@ -2330,15 +2383,6 @@ function installDelegation(): void {
 
   document.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement;
-    if (el.dataset.actionChange === 'toggle-extra') {
-      S.extraCleaner = el.checked;
-      // Crew size changes real availability: a held/picked slot may vanish.
-      S.slotStartAt = null;
-      saveDraft(S);
-      renderServiceOptions();
-      void refreshQuote();
-      if (selectedDay) void loadSlots();
-    }
   });
 
   document.addEventListener('input', (e) => {
@@ -2443,7 +2487,7 @@ export async function boot(): Promise<void> {
   // Non-essential: never blocks first paint.
   void loadPromotions();
   void loadReviews();
-  setTimeout(maybeShowPromo15, 6000);
+  setTimeout(maybeShowPromo15, 2500);
   void loadPublicProfiles();
   if (location.hash === '#book') openBooking();
 }
@@ -2457,6 +2501,8 @@ function openBooking(): void {
   const sticky = $('sticky');
   if (sticky) dialog.append(sticky);
   if (!dialog.open) dialog.showModal();
+  document.querySelector<HTMLElement>('.help-fab')?.style.setProperty('display', 'none');
+  renderLedger();
   if (!verified && ['details','checkout','confirmation'].includes(S.step)) {
     S.step = 'address'; render();
   }
