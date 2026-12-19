@@ -128,6 +128,62 @@ select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;backgroun
 .src.R2NETTE_VERIFIED .dot{background:var(--aqua-dk)}
 .src.MANUAL_APPROVED .dot{background:var(--citrus)}
 .page{display:none}.page.on{display:block}
+
+/* Phase 1 Today */
+.langbar{display:flex;gap:4px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px}
+.langbar button{border:0;background:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px;color:var(--muted);min-height:40px}
+.langbar button.on{background:var(--ink);color:#fff}
+.daynav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.daynav .btn{min-height:46px;padding:10px 16px}
+.joblist{display:grid;gap:12px}
+.jobcard{background:#fff;border:1px solid var(--line);border-left:5px solid var(--aqua);border-radius:16px;padding:16px;box-shadow:var(--sh)}
+.jobcard.needs{border-left-color:var(--danger)}
+.jobcard-top{display:flex;gap:14px;align-items:flex-start}
+.jobtime{font-weight:700;font-size:17px;flex:none;width:76px}
+.jobtime span{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:2px}
+.jobmain{flex:1;min-width:0}
+.jobmain b{display:block;font-size:16px}
+.jobmain span{display:block;font-size:13.5px;color:var(--muted);margin-top:2px}
+.jobmoney{font-weight:700;font-size:17px}
+.stepper{display:flex;gap:4px;margin:14px 0 10px}
+.stepper span{height:5px;flex:1;border-radius:99px;background:var(--mist)}
+.stepper span.on{background:var(--aqua)}
+.jobpills{display:flex;gap:6px;flex-wrap:wrap}
+.crewrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.crewchip{display:inline-flex;align-items:center;gap:8px;background:var(--mist);border-radius:999px;padding:8px 8px 8px 14px;font-weight:600;font-size:13.5px}
+.crewchip button{border:0;background:#fff;width:28px;height:28px;border-radius:50%;font-size:16px;line-height:1}
+.assignchip{border:1.5px dashed var(--aqua-dk);background:rgba(0,194,160,.08);color:var(--ink);border-radius:999px;padding:10px 16px;font-weight:700;min-height:44px}
+.jobactions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.jobactions .btn{min-height:46px;padding:11px 18px;text-decoration:none;display:inline-flex;align-items:center}
+.jobdetail{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.jobdetail summary{cursor:pointer;font-weight:700;padding:8px 0;min-height:40px}
+.detailgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:8px 0 14px}
+.detailgrid span{display:block;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;margin-bottom:4px}
+.detailgrid b{display:block}
+.detailgrid small{display:block;color:var(--muted);margin-top:2px}
+.pricelines h3,.sect2{font-size:14px;margin:14px 0 8px}
+.priceline{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.priceline.pad{padding:12px 18px}
+.priceline.neg{color:var(--ok)}
+.priceline.total{border-bottom:0;font-size:16px}
+.weekgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.weekday{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:var(--sh)}
+.weekday.is-today{border-color:var(--aqua);box-shadow:0 0 0 2px rgba(0,194,160,.25)}
+.weekday header b{display:block;text-transform:capitalize}
+.weekday header span{font-size:12.5px;color:var(--muted)}
+.timeoff{margin-top:10px;background:rgba(255,158,27,.14);border-radius:9px;padding:8px 10px;font-size:13px}
+.weekjob{display:block;width:100%;text-align:left;background:var(--mist);border:0;border-radius:11px;padding:11px 12px;margin-top:9px;min-height:52px}
+.weekjob b{display:block;font-size:13.5px;margin-top:2px}
+.weekjob small{display:block;color:var(--muted);margin-top:2px}
+.weekempty{color:var(--muted);padding:14px 0;text-align:center}
+.weekday footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.searchbar{display:flex;gap:8px;margin-bottom:16px}
+.searchbar .gi{flex:1}
+.searchbar .btn{min-height:48px;padding:10px 18px}
+.customercard{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--sh);min-height:72px}
+.avatar{width:46px;height:46px;flex:none;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}
+.tablewrap{overflow-x:auto}
+@media(max-width:640px){.jobcard-top{gap:10px}.jobtime{width:64px;font-size:15px}.jobactions .btn{flex:1;justify-content:center}.searchbar{flex-direction:column}}
 @media(max-width:900px){
   .shell{flex-direction:column}
   nav.side{width:100%;height:auto;position:static;display:flex;overflow-x:auto;gap:6px;padding:12px}
@@ -172,7 +228,11 @@ select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;backgroun
   <nav class="side">
     <div class="brand">R2<span>NETTE</span> Ops</div>
     <div class="grp" data-group="ops">Operations</div>
-    <a href="#dashboard" data-nav="dashboard" class="on">Dashboard</a>
+    <a href="#today" data-nav="today" class="on">Today</a>
+    <a href="#week" data-nav="week">Week</a>
+    <a href="#customers" data-nav="customers">Customers</a>
+    <a href="#pricebook" data-nav="pricebook">Price book</a>
+    <a href="#dashboard" data-nav="dashboard">Dashboard</a>
     <a href="#dispatch" data-nav="dispatch">Dispatch</a>
     <a href="#roster" data-nav="roster">Staff &amp; Cleaners</a>
     <a href="#callbacks" data-nav="callbacks">Callbacks</a>
@@ -189,7 +249,11 @@ select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;backgroun
     <div class="whoami" id="whoami"></div>
   </nav>
   <main>
-    <div id="dashboard" class="page on"></div>
+    <div id="today" class="page on"></div>
+    <div id="week" class="page"></div>
+    <div id="customers" class="page"></div>
+    <div id="pricebook" class="page"></div>
+    <div id="dashboard" class="page"></div>
     <div id="dispatch" class="page"></div>
     <div id="roster" class="page"></div>
     <div id="callbacks" class="page"></div>
@@ -210,6 +274,10 @@ let ME = null;
 
 /** Nav item -> the permission it needs. Hidden if the role lacks it. */
 const NAV_PERMISSION = {
+  today: 'dispatch.view',
+  week: 'dispatch.view',
+  customers: 'dispatch.view',
+  pricebook: 'dashboard.view',
   dashboard: 'dashboard.view',
   dispatch: 'dispatch.view',
   roster: 'dispatch.view',
@@ -259,7 +327,7 @@ function applyRole(){
     if(ok && !firstVisible) firstVisible = a.dataset.nav;
   }
   // A section heading with nothing under it is noise; hide it too.
-  const GROUPS = { ops:['dashboard','dispatch','roster','callbacks','commercial','facebook','billing'], content:['reviews'], setup:['integrations','cutover','security','operations'] };
+  const GROUPS = { ops:['today','week','customers','pricebook','dashboard','dispatch','roster','callbacks','commercial','facebook','billing'], content:['reviews'], setup:['integrations','cutover','security','operations'] };
   for(const [group, items] of Object.entries(GROUPS)){
     const heading = document.querySelector(`.grp[data-group="${group}"]`);
     if(heading) heading.hidden = !items.some(i => NAV_PERMISSION[i] === null || allowed.has(NAV_PERMISSION[i]));
@@ -415,6 +483,202 @@ window.assign = async (bookingId) => {
   try{ await api(`/api/v1/admin/bookings/${bookingId}/assign`,{method:'POST',body:JSON.stringify({staffId})}); dispatch(); }
   catch(e){ alert(e.message); }
 };
+
+/* ---------------- Phase 1: Today / week / customers / price book ---------------- */
+let ADMIN_LANG = localStorage.getItem('r2n-admin-lang') || 'fr';
+const T = {
+  fr:{today:"Aujourd'hui",week:'Semaine',customers:'Clients',priceBook:'Liste de prix',jobs:'travaux',unassigned:'sans équipe',bookedValue:'Valeur réservée',due:'À recevoir',done:'terminés',capacity:'Capacité',cleaners:'femmes de ménage',assign:'Assigner',remove:'Retirer',call:'Appeler',text:'Texto',directions:'Itinéraire',price:'Prix',payment:'Paiement',crew:'Équipe',details:'Détails',noJobs:"Aucun travail ce jour-là.",search:'Rechercher nom, courriel ou téléphone…',bookings:'réservations',totalBooked:'Total réservé',next:'Prochain',last:'Dernier',profile:'Profil client',addresses:'Adresses',plans:'Plans',history:'Historique',secondEmployee:'Deuxième employé',perHour:'/h',max:'max',products:'Produits',credit:'Crédit produits 1er service',valueWithTax:'valeur taxes incluses',frequency:'Fréquence',service:'Service',duration:'Durée',crewNeeded:'Équipe requise',public:'Public',timeOff:'Congé',prevDay:'Jour précédent',nextDay:'Jour suivant',thisWeek:'Cette semaine',openDay:'Ouvrir',status:{CONFIRMED:'Réservé',ASSIGNED:'Équipe assignée',EN_ROUTE:'En route',ARRIVED:'Arrivée',IN_PROGRESS:'Ménage en cours',COMPLETED:'Terminé',CANCELLED:'Annulé'},pay:{PAID:'Payé',PARTIAL:'Partiel',FAILED:'Échec paiement',INTERAC_AWAITING:'Interac en attente',DUE_AT_SERVICE:'À payer au service'},nextStep:{EN_ROUTE:'En route',ARRIVED:'Arrivée',IN_PROGRESS:'Commencer',COMPLETED:'Terminer'}},
+  en:{today:'Today',week:'Week',customers:'Customers',priceBook:'Price book',jobs:'jobs',unassigned:'unassigned',bookedValue:'Booked value',due:'To collect',done:'done',capacity:'Capacity',cleaners:'cleaners',assign:'Assign',remove:'Remove',call:'Call',text:'Text',directions:'Directions',price:'Price',payment:'Payment',crew:'Crew',details:'Details',noJobs:'No jobs that day.',search:'Search name, email or phone…',bookings:'bookings',totalBooked:'Total booked',next:'Next',last:'Last',profile:'Customer profile',addresses:'Addresses',plans:'Plans',history:'History',secondEmployee:'Second employee',perHour:'/h',max:'max',products:'Products',credit:'First-service products credit',valueWithTax:'value taxes included',frequency:'Frequency',service:'Service',duration:'Duration',crewNeeded:'Crew needed',public:'Public',timeOff:'Time off',prevDay:'Previous day',nextDay:'Next day',thisWeek:'This week',openDay:'Open',status:{CONFIRMED:'Booked',ASSIGNED:'Crew assigned',EN_ROUTE:'On the way',ARRIVED:'Arrived',IN_PROGRESS:'Cleaning',COMPLETED:'Done',CANCELLED:'Cancelled'},pay:{PAID:'Paid',PARTIAL:'Partial',FAILED:'Payment failed',INTERAC_AWAITING:'Interac awaiting',DUE_AT_SERVICE:'Due at service'},nextStep:{EN_ROUTE:'On the way',ARRIVED:'Arrived',IN_PROGRESS:'Start cleaning',COMPLETED:'Finish'}},
+  es:{today:'Hoy',week:'Semana',customers:'Clientes',priceBook:'Lista de precios',jobs:'trabajos',unassigned:'sin equipo',bookedValue:'Valor reservado',due:'Por cobrar',done:'terminados',capacity:'Capacidad',cleaners:'limpiadoras',assign:'Asignar',remove:'Quitar',call:'Llamar',text:'Mensaje',directions:'Cómo llegar',price:'Precio',payment:'Pago',crew:'Equipo',details:'Detalles',noJobs:'Sin trabajos ese día.',search:'Buscar nombre, correo o teléfono…',bookings:'reservas',totalBooked:'Total reservado',next:'Próximo',last:'Último',profile:'Perfil del cliente',addresses:'Direcciones',plans:'Planes',history:'Historial',secondEmployee:'Segundo empleado',perHour:'/h',max:'máx',products:'Productos',credit:'Crédito productos 1er servicio',valueWithTax:'valor impuestos incluidos',frequency:'Frecuencia',service:'Servicio',duration:'Duración',crewNeeded:'Equipo necesario',public:'Público',timeOff:'Descanso',prevDay:'Día anterior',nextDay:'Día siguiente',thisWeek:'Esta semana',openDay:'Abrir',status:{CONFIRMED:'Reservado',ASSIGNED:'Equipo asignado',EN_ROUTE:'En camino',ARRIVED:'Llegó',IN_PROGRESS:'Limpiando',COMPLETED:'Terminado',CANCELLED:'Cancelado'},pay:{PAID:'Pagado',PARTIAL:'Parcial',FAILED:'Pago fallido',INTERAC_AWAITING:'Interac en espera',DUE_AT_SERVICE:'A pagar en el servicio'},nextStep:{EN_ROUTE:'En camino',ARRIVED:'Llegó',IN_PROGRESS:'Empezar',COMPLETED:'Terminar'}},
+};
+const t = () => T[ADMIN_LANG] || T.fr;
+window.setAdminLang = (lang) => { ADMIN_LANG = lang; localStorage.setItem('r2n-admin-lang', lang); route(); };
+const langBar = () => `<div class="langbar" role="group" aria-label="Language">${['fr','en','es'].map(l=>`<button type="button" class="${ADMIN_LANG===l?'on':''}" data-act="setAdminLang" data-a="${l}">${l.toUpperCase()}</button>`).join('')}</div>`;
+const torontoKey = (d=new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
+const shiftKey = (key, days) => { const [y,m,d]=key.split('-').map(Number); const dt=new Date(Date.UTC(y,m-1,d+days,12)); return dt.toISOString().slice(0,10); };
+const dayLabel = key => new Intl.DateTimeFormat(ADMIN_LANG==='fr'?'fr-CA':ADMIN_LANG==='es'?'es-CA':'en-CA',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'}).format(new Date(key+'T12:00:00Z'));
+let TODAY_DATE = torontoKey();
+let TODAY_DATA = null;
+const NEXT_STATUS = {CONFIRMED:'EN_ROUTE',ASSIGNED:'EN_ROUTE',EN_ROUTE:'ARRIVED',ARRIVED:'IN_PROGRESS',IN_PROGRESS:'COMPLETED'};
+const STATUS_STEP = {CONFIRMED:0,ASSIGNED:1,EN_ROUTE:2,ARRIVED:3,IN_PROGRESS:4,COMPLETED:5};
+const mapUrlAdmin = j => (j.address.latitude && j.address.longitude)
+  ? `https://www.google.com/maps/dir/?api=1&destination=${j.address.latitude},${j.address.longitude}`
+  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address.formattedAddress)}`;
+const payPill = j => `<span class="pill ${j.payment.state==='PAID'?'ok':j.payment.state==='FAILED'?'bad':'warn'}">${esc(t().pay[j.payment.state]||j.payment.state)}${j.payment.dueCents>0?' · '+money(j.payment.dueCents):''}</span>`;
+const statusPill = j => `<span class="pill ${j.status==='COMPLETED'?'ok':j.assignedStaff.length<j.requiredStaffCount?'bad':'aqua'}">${esc(t().status[j.status]||j.status)}</span>`;
+const stepper = j => `<div class="stepper" aria-label="${esc(t().status[j.status]||j.status)}">${[0,1,2,3,4,5].map(i=>`<span class="${i<=(STATUS_STEP[j.status]??0)?'on':''}"></span>`).join('')}</div>`;
+
+function jobCard(j, staff){
+  const missing = j.requiredStaffCount - j.assignedStaff.length;
+  const available = (staff||[]).filter(s=>!s.onTimeOff && !j.assignedStaff.some(a=>a.id===s.id));
+  const next = NEXT_STATUS[j.status];
+  const details = j.serviceDetails||{};
+  const context = [details.propertyType, details.propertySize, details.isShortTermRental?'Short-term rental':'', details.serviceNotes].filter(Boolean).join(' · ');
+  return `<article class="jobcard ${missing>0?'needs':''}">
+    <div class="jobcard-top">
+      <div class="jobtime mono">${time(j.startAt)}<span>${time(j.endAt)}</span></div>
+      <div class="jobmain">
+        <b>${esc(ADMIN_LANG==='fr'?j.service.nameFr:j.service.nameEn)}</b>
+        <span>${esc(j.customer.name)} · ${esc(j.address.city)} · ${j.durationMinutes/60} h</span>
+        <span class="mono" style="font-size:12px">${esc(j.bookingNumber)}</span>
+      </div>
+      <div class="jobmoney mono">${money(j.grandTotalCents)}</div>
+    </div>
+    ${stepper(j)}
+    <div class="jobpills">${statusPill(j)} ${payPill(j)} <span class="pill ${missing>0?'bad':'ok'}">${esc(t().crew)} ${j.assignedStaff.length}/${j.requiredStaffCount}</span></div>
+    <div class="crewrow">
+      ${j.assignedStaff.map(a=>`<span class="crewchip">${esc(a.displayName)}<button type="button" aria-label="${esc(t().remove)} ${esc(a.displayName)}" data-act="unassignToday" data-a="${esc(j.id)}" data-b="${esc(a.id)}">×</button></span>`).join('')}
+      ${missing>0 ? available.map(s=>`<button type="button" class="assignchip" data-act="assignToday" data-a="${esc(j.id)}" data-b="${esc(s.id)}">+ ${esc(s.displayName)}</button>`).join('') : ''}
+    </div>
+    <div class="jobactions">
+      ${j.customer.phone?`<a class="btn ghost" href="tel:${esc(j.customer.phone)}">${esc(t().call)}</a><a class="btn ghost" href="sms:${esc(j.customer.phone)}">${esc(t().text)}</a>`:''}
+      <a class="btn ghost" href="${mapUrlAdmin(j)}" target="_blank" rel="noopener">${esc(t().directions)}</a>
+      ${next?`<button type="button" class="btn" data-act="advanceToday" data-a="${esc(j.id)}" data-b="${next}">${esc(t().nextStep[next]||next)}</button>`:''}
+    </div>
+    <details class="jobdetail"><summary>${esc(t().details)}</summary>
+      <div class="detailgrid">
+        <div><span>${esc(t().customers)}</span><b>${esc(j.customer.name)}</b>${j.customer.email?`<small>${esc(j.customer.email)}</small>`:''}${j.customer.phone?`<small class="mono">${esc(j.customer.phone)}</small>`:''}</div>
+        <div><span>${esc(t().directions)}</span><b>${esc(j.address.formattedAddress)}${j.address.unit?' · '+esc(j.address.unit):''}</b><small>${esc(j.address.city)}, ${esc(j.address.province)} ${esc(j.address.postalCode)}</small></div>
+        ${context?`<div><span>Notes</span><b>${esc(context)}</b></div>`:''}
+        <div><span>${esc(t().payment)}</span><b>${esc(t().pay[j.payment.state]||j.payment.state)}</b><small>${esc(j.payment.choice)} · ${money(j.payment.paidCents)} / ${money(j.grandTotalCents)}</small></div>
+      </div>
+      <div class="pricelines"><h3>${esc(t().price)}</h3>
+      ${j.priceLines.map(l=>`<div class="priceline ${l.subtotalCents<0?'neg':''}"><span>${esc(l.description)}${l.valueWithTaxCents?` <small>(${money(l.valueWithTaxCents)} ${esc(t().valueWithTax)})</small>`:''}</span><b class="mono">${money(l.subtotalCents)}</b></div>`).join('')}
+      <div class="priceline total"><span>Total</span><b class="mono">${money(j.grandTotalCents)}</b></div></div>
+    </details>
+  </article>`;
+}
+
+async function todayPage(){
+  const el = document.getElementById('today');
+  el.innerHTML = '<div class="panel"><div class="empty">Loading…</div></div>';
+  try{
+    const d = await api('/api/v1/admin/today?date='+encodeURIComponent(TODAY_DATE));
+    TODAY_DATA = d;
+    el.innerHTML = `
+      <div class="hdr"><div><h1>${esc(t().today)}</h1><div class="sub">${esc(dayLabel(d.date))} · America/Toronto · ${esc(t().capacity)} ${d.capacity} ${esc(t().cleaners)}</div></div>${langBar()}</div>
+      <div class="daynav">
+        <button type="button" class="btn ghost" data-act="todayShift" data-a="-1">← ${esc(t().prevDay)}</button>
+        <button type="button" class="btn ghost" data-act="todayGo" data-a="${torontoKey()}">${esc(t().today)}</button>
+        <button type="button" class="btn ghost" data-act="todayShift" data-a="1">${esc(t().nextDay)} →</button>
+      </div>
+      <div class="cards">
+        <div class="card"><div class="k">${esc(t().jobs)}</div><div class="v">${d.summary.jobs}</div><div class="d">${d.summary.done} ${esc(t().done)}</div></div>
+        <div class="card ${d.summary.unassigned?'alert':'good'}"><div class="k">${esc(t().unassigned)}</div><div class="v">${d.summary.unassigned}</div></div>
+        <div class="card"><div class="k">${esc(t().bookedValue)}</div><div class="v" style="font-size:22px">${money(d.summary.bookedValueCents)}</div></div>
+        <div class="card"><div class="k">${esc(t().due)}</div><div class="v" style="font-size:22px">${money(d.summary.dueCents)}</div></div>
+      </div>
+      ${d.jobs.length ? `<div class="joblist">${d.jobs.map(j=>jobCard(j,d.staff)).join('')}</div>`
+        : `<div class="panel"><div class="empty"><div class="big">${esc(t().noJobs)}</div>${esc(dayLabel(d.date))}</div></div>`}`;
+  }catch(e){ err(el,e); }
+}
+window.todayShift = (n) => { TODAY_DATE = shiftKey(TODAY_DATE, Number(n)); todayPage(); };
+window.todayGo = (key) => { TODAY_DATE = key; todayPage(); };
+window.assignToday = async (bookingId, staffId) => {
+  try{ await api(`/api/v1/admin/bookings/${bookingId}/assign`,{method:'POST',body:JSON.stringify({staffId})}); todayPage(); }
+  catch(e){ alert(e.message); }
+};
+window.unassignToday = async (bookingId, staffId) => {
+  try{ await api(`/api/v1/admin/bookings/${bookingId}/assign/${staffId}`,{method:'DELETE'}); todayPage(); }
+  catch(e){ alert(e.message); }
+};
+window.advanceToday = async (bookingId, status) => {
+  try{ await api(`/api/v1/admin/bookings/${bookingId}/status`,{method:'POST',body:JSON.stringify({status})}); todayPage(); }
+  catch(e){ alert(e.message); }
+};
+
+let WEEK_START = (() => { const k=torontoKey(); const [y,m,d]=k.split('-').map(Number); const dow=new Date(Date.UTC(y,m-1,d)).getUTCDay(); return shiftKey(k, -((dow+6)%7)); })();
+async function weekPage(){
+  const el = document.getElementById('week');
+  el.innerHTML = '<div class="panel"><div class="empty">Loading…</div></div>';
+  try{
+    const d = await api('/api/v1/admin/week?start='+encodeURIComponent(WEEK_START));
+    const staffName = id => d.staff.find(s=>s.id===id)?.displayName || id;
+    el.innerHTML = `
+      <div class="hdr"><div><h1>${esc(t().week)}</h1><div class="sub">${esc(dayLabel(d.start))} · ${esc(t().capacity)} ${d.capacity} ${esc(t().cleaners)} · 8:00–17:00</div></div>${langBar()}</div>
+      <div class="daynav">
+        <button type="button" class="btn ghost" data-act="weekShift" data-a="-7">←</button>
+        <button type="button" class="btn ghost" data-act="weekGo">${esc(t().thisWeek)}</button>
+        <button type="button" class="btn ghost" data-act="weekShift" data-a="7">→</button>
+      </div>
+      <div class="weekgrid">${d.days.map(day=>`
+        <section class="weekday ${day.date===torontoKey()?'is-today':''}">
+          <header><b>${esc(dayLabel(day.date))}</b><span>${day.jobs.length} ${esc(t().jobs)}${day.unassigned?` · ${day.unassigned} ${esc(t().unassigned)}`:''}</span></header>
+          ${day.timeOffStaffIds.length?`<div class="timeoff">${esc(t().timeOff)}: ${day.timeOffStaffIds.map(id=>esc(staffName(id))).join(', ')}</div>`:''}
+          ${day.jobs.map(j=>`<button type="button" class="weekjob" data-act="openDay" data-a="${day.date}">
+            <span class="mono">${time(j.startAt)}</span><b>${esc(ADMIN_LANG==='fr'?j.service.nameFr:j.service.nameEn)}</b>
+            <small>${esc(j.customer.name)} · ${esc(j.address.city)} · ${j.assignedStaff.length}/${j.requiredStaffCount}</small>
+          </button>`).join('') || `<div class="weekempty">—</div>`}
+          <footer><span class="mono">${money(day.bookedValueCents)}</span><button type="button" class="btn ghost tiny" data-act="openDay" data-a="${day.date}">${esc(t().openDay)}</button></footer>
+        </section>`).join('')}</div>`;
+  }catch(e){ err(el,e); }
+}
+window.weekShift = (n) => { WEEK_START = shiftKey(WEEK_START, Number(n)); weekPage(); };
+window.weekGo = () => { const k=torontoKey(); const [y,m,d]=k.split('-').map(Number); const dow=new Date(Date.UTC(y,m-1,d)).getUTCDay(); WEEK_START=shiftKey(k,-((dow+6)%7)); weekPage(); };
+window.openDay = (key) => { TODAY_DATE = key; location.hash = '#today'; };
+
+let CUSTOMER_Q = '';
+async function customersPage(){
+  const el = document.getElementById('customers');
+  el.innerHTML = '<div class="panel"><div class="empty">Loading…</div></div>';
+  try{
+    const d = await api('/api/v1/admin/customers'+(CUSTOMER_Q?'?q='+encodeURIComponent(CUSTOMER_Q):''));
+    el.innerHTML = `
+      <div class="hdr"><div><h1>${esc(t().customers)}</h1><div class="sub">${d.customers.length} ${esc(t().customers)}</div></div>${langBar()}</div>
+      <form class="searchbar" id="customerSearch"><input class="gi" id="customerQ" type="search" placeholder="${esc(t().search)}" value="${esc(CUSTOMER_Q)}"><button class="btn" type="submit">${esc(t().customers)}</button></form>
+      <div id="customerProfile"></div>
+      <div class="joblist">${d.customers.map(c=>`
+        <button type="button" class="customercard" data-act="openCustomer" data-a="${esc(c.id)}">
+          <span class="avatar">${esc(c.name.slice(0,1).toUpperCase())}</span>
+          <span class="jobmain"><b>${esc(c.name)}</b><span>${esc(c.email||'')} ${c.phone?'· '+esc(c.phone):''}</span>
+          <span>${c.bookingsCount} ${esc(t().bookings)} · ${esc(t().totalBooked)} ${money(c.totalBookedCents)}${c.nextBooking?` · ${esc(t().next)} ${esc(dayLabel(c.nextBooking.startAt.slice(0,10)))}`:''}</span></span>
+        </button>`).join('') || `<div class="panel"><div class="empty">${esc(t().noJobs)}</div></div>`}</div>`;
+    document.getElementById('customerSearch').addEventListener('submit', e=>{ e.preventDefault(); CUSTOMER_Q=document.getElementById('customerQ').value.trim(); customersPage(); });
+  }catch(e){ err(el,e); }
+}
+window.openCustomer = async (id) => {
+  const box = document.getElementById('customerProfile');
+  box.innerHTML = '<div class="panel"><div class="empty">Loading…</div></div>';
+  try{
+    const {customer:c} = await api('/api/v1/admin/customers/'+encodeURIComponent(id));
+    box.innerHTML = `<section class="panel profile">
+      <div class="panel-h"><h2>${esc(c.name)}</h2><span class="pill aqua">${esc(c.preferredLocale.toUpperCase())}</span></div>
+      <div class="form-pad">
+        <div class="detailgrid">
+          <div><span>Email</span><b>${esc(c.email||'—')}</b></div>
+          <div><span>${esc(t().call)}</span><b class="mono">${esc(c.phones[0]?.phoneE164||'—')}</b></div>
+          <div><span>${esc(t().totalBooked)}</span><b class="mono">${money(c.totalBookedCents)}</b></div>
+        </div>
+        ${c.addresses.length?`<h3 class="sect2">${esc(t().addresses)}</h3>${c.addresses.map(a=>`<div class="priceline"><span>${esc(a.formattedAddress)}${a.unit?' · '+esc(a.unit):''}</span><small>${esc(a.city)} ${esc(a.postalCode)}</small></div>`).join('')}`:''}
+        ${c.plans.length?`<h3 class="sect2">${esc(t().plans)}</h3>${c.plans.map(p=>`<div class="priceline"><span>${esc(p.service)}</span><small>${esc(p.frequency)} · ${esc(p.status)}</small></div>`).join('')}`:''}
+        <h3 class="sect2">${esc(t().history)}</h3>
+        <div class="joblist">${c.bookings.map(j=>jobCard(j,[])).join('') || `<div class="empty">${esc(t().noJobs)}</div>`}</div>
+      </div></section>`;
+    box.scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){ err(box,e); }
+};
+
+async function priceBookPage(){
+  const el = document.getElementById('pricebook');
+  el.innerHTML = '<div class="panel"><div class="empty">Loading…</div></div>';
+  try{
+    const d = await api('/api/v1/admin/price-book');
+    const svcName = s => ADMIN_LANG==='fr' ? s.name.fr : s.name.en;
+    el.innerHTML = `
+      <div class="hdr"><div><h1>${esc(t().priceBook)}</h1><div class="sub">CAD · ${esc(t().credit)} ${money(d.firstServiceProductsCredit.creditCents)} = ${money(d.firstServiceProductsCredit.valueWithTaxCents)} ${esc(t().valueWithTax)}</div></div>${langBar()}</div>
+      <div class="cards">
+        <div class="card"><div class="k">${esc(t().secondEmployee)} Basic</div><div class="v" style="font-size:22px">+${money(d.secondEmployee.basicRateCentsPerHour)}${esc(t().perHour)}</div><div class="d">${esc(t().max)} ${d.secondEmployee.maxEmployees}</div></div>
+        <div class="card"><div class="k">${esc(t().secondEmployee)} Deep</div><div class="v" style="font-size:22px">+${money(d.secondEmployee.deepRateCentsPerHour)}${esc(t().perHour)}</div><div class="d">${esc(t().max)} ${d.secondEmployee.maxEmployees}</div></div>
+        ${d.products.filter(p=>p.amountCents>0).map(p=>`<div class="card"><div class="k">${esc(t().products)}</div><div class="v" style="font-size:22px">${money(p.amountCents)}</div><div class="d">${esc(ADMIN_LANG==='fr'?p.name.fr:p.name.en)}</div></div>`).join('')}
+      </div>
+      <div class="panel"><div class="panel-h"><h2>${esc(t().frequency)}</h2></div>
+        ${d.frequencies.map(f=>`<div class="priceline pad"><span>${esc(ADMIN_LANG==='fr'?f.label.fr:f.label.en)}</span><b class="mono">-${f.discountPercent}%</b></div>`).join('')}
+      </div>
+      ${d.categories.map(cat=>`<div class="panel"><div class="panel-h"><h2>${esc(ADMIN_LANG==='fr'?cat.name.fr:cat.name.en)}</h2></div>
+        <div class="tablewrap"><table><thead><tr><th>${esc(t().service)}</th><th>${esc(t().duration)}</th><th>${esc(t().crewNeeded)}</th><th>${esc(t().price)}</th><th>${esc(t().public)}</th></tr></thead>
+        <tbody>${cat.services.map(s=>`<tr><td>${esc(svcName(s))}</td><td class="mono">${s.durationMinutes? (s.durationMinutes/60)+' h':'—'}</td><td>${s.requiredStaffCount}</td><td class="mono"><b>${s.basePriceCents!=null?money(s.basePriceCents):'—'}</b></td><td>${s.publiclyBookable?'✓':'—'}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}`;
+  }catch(e){ err(el,e); }
+}
 
 /* ---------------- staff & cleaners ---------------- */
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -1120,6 +1384,10 @@ function route(){
   for(const el of document.querySelectorAll('.page')) el.classList.toggle('on', el.id === id);
   for(const a of document.querySelectorAll('nav.side a')) a.classList.toggle('on', a.dataset.nav === id);
   switch(id){
+    case 'today': todayPage(); break;
+    case 'week': weekPage(); break;
+    case 'customers': customersPage(); break;
+    case 'pricebook': priceBookPage(); break;
     case 'dispatch': dispatch(); break;
     case 'roster': rosterPage(); break;
     case 'callbacks': callbacksPage(); break;
