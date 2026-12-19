@@ -235,7 +235,7 @@ export const api = {
   health: () => call<{ ok: boolean }>('/api/v1/health'),
 
   publicPromotions: () =>
-    call<{ newCustomer: { code: string; amountCents: number; categoryId: string | null }[]; maxAmountCents: number | null }>(
+    call<{ newCustomer: { code: string; amountCents: number; valueWithTaxCents: number | null; categoryId: string | null }[]; maxAmountCents: number | null; maxValueWithTaxCents: number | null }>(
       '/api/v1/promotions/public',
     ),
 

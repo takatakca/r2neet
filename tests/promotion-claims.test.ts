@@ -55,9 +55,9 @@ d('promotion claims', () => {
 
   const input = (over = {}) => ({
     customerId,
-    promotionId: 'promo_new_basic',
+    promotionId: 'promo_first_products_12',
     promotionFamily: NEW_CUSTOMER_FAMILY,
-    amountCents: 1500,
+    amountCents: 1200,
     ...over,
   });
 
@@ -169,27 +169,15 @@ d('promotion claims', () => {
     await expect(svc.redeem(claim.id, 'bk_1')).rejects.toThrow(/released/i);
   });
 
-  /* ---------------- BEST_SINGLE_DISCOUNT interaction ---------------- */
+  /* ---------------- products-credit interaction ---------------- */
 
-  it('WEEKLY: the 25% discount wins, so the welcome offer is never touched', async () => {
-    // Basic $110 weekly: frequency discount $27.50 beats the $15 welcome
-    // offer. A losing candidate must not be reserved.
-    const frequencyDiscount = 2750;
-    const welcomeOffer = 1500;
-    const winnerIsFrequency = frequencyDiscount > welcomeOffer;
-    expect(winnerIsFrequency).toBe(true);
-
-    if (!winnerIsFrequency) await svc.reserve(input());
-
+  it('client-supplied products: credit never touched, stays available', async () => {
+    // No products charge -> no credit line -> no claim reserved.
     expect(await prisma.promotionClaim.count()).toBe(0);
-    expect(await svc.isEligible(customerId)).toBe(true); // still available later
+    expect(await svc.isEligible(customerId)).toBe(true);
   });
 
-  it('MONTHLY: the $15 welcome offer wins and is redeemed on commitment', async () => {
-    // Basic $110 monthly: 10% = $11, which the $15 welcome offer beats.
-    const frequencyDiscount = 1100;
-    const welcomeOffer = 1500;
-    expect(welcomeOffer).toBeGreaterThan(frequencyDiscount);
+  it('MONTHLY: $12 products credit redeemed on commitment, 10% still applies', async () => {
 
     await svc.reserveAndRedeem({ ...input(), bookingId: 'bk_monthly_1' });
 
@@ -203,7 +191,7 @@ d('promotion claims', () => {
     await svc.reserveAndRedeem({ ...input(), bookingId: 'bk_basic' });
     await expect(
       svc.reserveAndRedeem({
-        ...input({ promotionId: 'promo_new_deep', amountCents: 2000 }),
+        ...input({ promotionId: 'promo_first_products_12', amountCents: 1200 }),
         bookingId: 'bk_deep',
       }),
     ).rejects.toThrow(/already been used/i);

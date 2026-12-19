@@ -61,6 +61,10 @@ if (S.propertyType === 'airbnb') {
   S.propertyType = 'apartment';
   S.isShortTermRental = true;
 }
+// Matt 2026-12-19: Basic/Deep 2 hours is no longer offered. Old drafts and
+// deep links move to the matching 3-hour service instead of resurrecting it.
+if (S.serviceOptionId === 'svc_basic_2x2') S.serviceOptionId = 'svc_basic_1x3';
+if (S.serviceOptionId === 'svc_deep_2x2') S.serviceOptionId = 'svc_deep_1x3';
 let services: ServiceOption[] = [];
 let addOns: AddOnOption[] = [];
 let productSupplyOptions: ProductSupplyOption[] = [];
@@ -83,7 +87,11 @@ const expandedSections = new Set<string>();
 let paymentChoice: 'card' | 'interac' = 'card';
 const PROMO15_KEY = 'r2n_promo15';
 function promo15Code(): string | null {
-  try { return localStorage.getItem(PROMO15_KEY + '_code'); } catch { return null; }
+  try {
+    const code = localStorage.getItem(PROMO15_KEY + '_code');
+    // Retired $15 code (Matt 2026-12-19): never send it again.
+    return code === 'BIENVENUE12' ? code : null;
+  } catch { return null; }
 }
 
 const STEPS = [
@@ -233,6 +241,7 @@ function applyLocale(): void {
   });
   const addr = $('addrInput') as HTMLInputElement | null;
   if (addr) addr.placeholder = t('address.search');
+  if (services.length) renderFamilies();
   render();
   renderLedger();
 }
@@ -256,7 +265,16 @@ const showError = (e: unknown) =>
 
 const svc = () => services.find((s) => s.id === S.serviceOptionId) ?? null;
 /** Catalogue names ship en/fr; Spanish UI falls back to English names. */
-const locName = (n: { en: string; fr: string }): string => (locale === 'fr' ? n.fr : n.en);
+const ES_NAMES: Record<string, string> = {
+  'Move-In / Move-Out Cleaning — 2 Cleaners × 2 Hours': 'Limpieza de mudanza — 2 personas × 2 horas',
+  'Carpet Cleaning': 'Limpieza de alfombras',
+  'Window Cleaning — Quote Required': 'Limpieza de ventanas — cotización requerida',
+  'Laundry wash & fold': 'Lavado y doblado de ropa', 'per load': 'por carga',
+  'Garbage removal': 'Retiro de basura', flat: 'precio fijo',
+  'Glass / patio door cleaning': 'Limpieza de puertas de vidrio', 'per door': 'por puerta',
+};
+const locName = (n: { en: string; fr: string }): string =>
+  locale === 'fr' ? n.fr : locale === 'es' ? (ES_NAMES[n.en] ?? n.en) : n.en;
 
 /* ------------------------------------------------------------------ */
 /* services                                                            */
@@ -348,9 +366,13 @@ function serviceDisplayName(s: ServiceOption): string {
         ? s.categoryId === 'cat_deep'
           ? 'Grand ménage'
           : 'Femme de ménage'
-        : s.categoryId === 'cat_deep'
-          ? 'Deep clean'
-          : 'Basic clean';
+        : locale === 'es'
+          ? s.categoryId === 'cat_deep'
+            ? 'Limpieza profunda'
+            : 'Limpieza básica'
+          : s.categoryId === 'cat_deep'
+            ? 'Deep clean'
+            : 'Basic clean';
     return hrs ? `${base} — ${hrs} ${t('service.hours')}` : base;
   }
   return locName(s.name);
@@ -360,10 +382,10 @@ function serviceDisplayName(s: ServiceOption): string {
  * One client option per duration. Where a duration existed at two crew
  * sizes (3 h: 1 cleaner $110 / 2 cleaners $200 Basic), the client sees the
  * duration once at the existing 1-cleaner price; dispatch decides crew.
- * 2 h and 4 h keep their existing catalogue prices unchanged.
+ * Matt 2026-12-19 removed the 2-hour Basic/Deep choice: 3 h and 4 h only.
  */
 function clientServiceOptions(familyId: string): ServiceOption[] {
-  const list = services.filter((x) => x.categoryId === familyId);
+  const list = services.filter((x) => x.categoryId === familyId && (x.appointmentDurationMinutes ?? 0) >= 180);
   if (familyId !== 'cat_basic' && familyId !== 'cat_deep') return list;
   const byDuration = new Map<number, ServiceOption>();
   for (const opt of list) {
@@ -652,7 +674,7 @@ function renderProducts(): void {
       <span class="kit-media"><img class="kit-img${clientSupplied ? ' own' : ''}" src="${img}" alt="${esc(alt)}" loading="lazy" decoding="async">${clientSupplied ? `<span class="kit-noneed" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.5l13 13"/></svg>${esc(t('products.noNeed'))}</span>` : ''}</span>
       <span class="kit-b"><span class="kit-t">${esc(title)}</span>
       <span class="kit-d">${esc(detail)}</span>
-      <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span></span></button>`;
+      <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span>${clientSupplied ? '' : `<span class="kit-d">${esc(t('products.firstCredit'))}</span>`}</span></button>`;
   }).join('');
 }
 
@@ -786,14 +808,21 @@ function renderAddress(): void {
 
 async function refreshQuote(): Promise<void> {
   const s = svc();
-  if (!s || !S.frequency || s.pricingMode === 'QUOTE_REQUIRED') return;
-  if (s.productSupplyMode === 'REQUIRED_SELECTION' && !S.productSupplyOption) return;
+  if (!s || s.pricingMode === 'QUOTE_REQUIRED') return;
+  // Price preview from the first screen (proof 23:29: footer showed
+  // "— Total" until frequency+products were picked). Until the client
+  // chooses, price the neutral defaults — one-time, own products (free) —
+  // and re-price the moment a real choice is made. No price changes.
+  const frequency = S.frequency ?? 'ONE_TIME';
+  const productSupplyOption =
+    S.productSupplyOption ??
+    (s.productSupplyMode === 'REQUIRED_SELECTION' ? 'CLIENT_SUPPLIED' : undefined);
   const seq = ++quoteSeq;
   try {
     const res = await api.quote({
       serviceOptionId: S.serviceOptionId!,
-      frequency: S.frequency,
-      productSupplyOption: S.productSupplyOption ?? undefined,
+      frequency,
+      productSupplyOption,
       addressId: S.addressId ?? undefined,
       placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
       addOns: selectedAddOns(),
@@ -845,7 +874,8 @@ function renderLedger(): void {
     <span class="v" id="ledgerTotal">${formatMoney(lastTotalCents, locale)}</span></div></div><div class="lf">`;
   h += `<div class="due"><span>${esc(t('checkout.dueToday'))}</span>
     <span class="mono">${paymentCfg?.paymentPolicy ? formatMoney(paymentCfg.amountDueNowCents ?? 0, locale) : '—'}</span></div>`;
-  const disc = quote.firstVisit?.appliedDiscount;
+  const savingsCents = -quote.lines.filter((l) => l.subtotalCents < 0).reduce((sum, l) => sum + l.subtotalCents, 0);
+  const disc = savingsCents > 0 ? { amountCents: savingsCents } : null;
   if (disc) h += `<div class="savepill">★ ${formatMoney(disc.amountCents, locale)}</div>`;
   if (quote.subsequentVisitPricingPreview) {
     h += `<div class="nextv"><b>${esc(t('ledger.laterVisits'))}:</b>
@@ -898,7 +928,7 @@ function renderDays(): void {
   }
   if (!selectedDay) selectedDay = days[1]!.key;
   const fmt = (d: Date, o: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-CA', {
+    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : locale === 'es' ? 'es-CA' : 'en-CA', {
       timeZone: 'America/Toronto',
       ...o,
     }).format(d);
@@ -1168,18 +1198,27 @@ function renderConfirmation(b: Booking): void {
     [t('confirm.total'), formatMoney(b.grandTotalCents, locale)],
     [t('confirm.payment'), paid ? t('confirm.paid') : t('confirm.payLater')],
   ];
+  const dashboardCopy = locale === 'fr'
+    ? { saved: 'Votre réservation est enregistrée dans votre tableau de bord R2NETTE.', manage: 'Gérer ma réservation', dashboard: 'Ouvrir mon tableau de bord', next: 'Prochaine étape : suivez votre équipe, déplacez ou annulez la visite, payez et retrouvez vos adresses au même endroit.' }
+    : locale === 'es'
+      ? { saved: 'Su reserva está guardada en su panel R2NETTE.', manage: 'Gestionar mi reserva', dashboard: 'Abrir mi panel', next: 'Siguiente paso: siga su equipo, cambie o cancele la visita, pague y encuentre sus direcciones en un solo lugar.' }
+      : { saved: 'Your booking is saved in your R2NETTE dashboard.', manage: 'Manage my booking', dashboard: 'Open my dashboard', next: 'Next: track your crew, reschedule or cancel, pay, and find your addresses in one place.' };
   box.innerHTML = `<div class="confirm">
-      <div class="ctop"><div class="ctick">✓</div>
+      <div class="ctop">
+        <img class="confirm-logo" src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE">
+        <div class="ctick">✓</div>
         <h2>${esc(t('confirm.title'))}</h2>
-        <p>${esc(t('confirm.sub'))}</p>
+        <p>${esc(dashboardCopy.saved)}</p>
         <div class="cnum">${esc(b.bookingNumber)}</div></div>
       ${rows.map(([k, v]) => `<div class="crow"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
       ${paymentChoice === 'interac' && !paid ? `<div class="note" style="margin-top:14px"><strong>${esc(t('pay.interac'))} — ${formatMoney(b.grandTotalCents, locale)}</strong><br>${esc(t('pay.interacAfter'))} <b>${esc(b.bookingNumber)}</b></div>` : ''}
     </div>
+    <div class="confirm-next"><strong>${esc(dashboardCopy.dashboard)}</strong><span>${esc(dashboardCopy.next)}</span></div>
     <div class="conf-actions">
+      <a class="btn btn-primary confirm-manage" href="/account?booking=${encodeURIComponent(b.id)}">${esc(dashboardCopy.manage)}</a>
       <button class="btn btn-ghost" data-action="download-ics">${esc(t('confirm.calendar'))}</button>
       <a class="btn btn-ghost" href="tel:+15144448578">${esc(t('confirm.call'))}</a>
-      <button class="btn btn-primary" data-action="book-another">${esc(t('confirm.another'))}</button>
+      <button class="btn btn-ghost" data-action="book-another">${esc(t('confirm.another'))}</button>
     </div>`;
   // Once booked, the live price panel and sticky bar have no job left.
   const sticky = $('sticky');
@@ -1293,12 +1332,13 @@ async function requestCallback(delay: 'NOW' | 'IN_FIVE_MINUTES'): Promise<void> 
 async function loadPromotions(): Promise<void> {
   try {
     const p = await api.publicPromotions();
-    if (p.maxAmountCents === null || p.maxAmountCents <= 0) return;
+    if (p.maxValueWithTaxCents === null || p.maxValueWithTaxCents <= 0) return;
     const card = $('promoCard');
     const value = $('promoValue');
     if (!card || !value) return;
     card.hidden = false;
-    const target = p.maxAmountCents;
+    // Hero shows the tax-included value: $12 + GST/QST = $13.80.
+    const target = p.maxValueWithTaxCents;
     // Whole dollars at display size; cents only if the offer actually has them.
     const show = (cents: number) =>
       cents % 100 === 0 ? `$${Math.round(cents / 100)}` : formatMoney(cents, locale);
@@ -1356,36 +1396,62 @@ async function loadReviews(): Promise<void> {
 
 
 /* ------------------------------------------------------------------ */
-/* email signup popup: $15 off first service, once, never blocking     */
+/* email signup popup: first-service products supplied, $12 credit    */
 /* ------------------------------------------------------------------ */
 
-// First visit once only: closing (Close / No thanks) writes _done, a code
-// or a known customer also suppresses it forever. Absence on a profile
-// that already closed it is the intended behaviour, not a bug.
+// Opening pop-up (Matt 2026-12-18): shown on every new visit until the
+// client signs up (code stored) or is a known customer. Closing it only
+// dismisses it for THIS visit (sessionStorage) — the old permanent _done
+// flag meant anyone who closed it once (incl. Matt, incl. proof profiles)
+// never saw it again (proof 23:29). Legacy _done is ignored on purpose.
 
 type PromoLang = 'fr' | 'en' | 'es';
 let promoLang: PromoLang = 'en';
+let promoSoundOn = false;
+const PROMO15_VIDEO: Record<PromoLang, string> = {
+  fr: '/assets/video/promo12-fr.mp4',
+  en: '/assets/video/promo12-en.mp4',
+  es: '/assets/video/promo12-es.mp4',
+};
 const PROMO15_TEXT: Record<PromoLang, Record<string, string>> = {
-  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, non cumulable avec les autres offres.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15', caption: 'Une maison propre, sans effort.', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
-  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15', caption: 'A clean home, effortlessly.', phone: 'For more information, contact us by phone:' },
-  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, no acumulable con otras ofertas.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15', caption: 'Un hogar limpio, sin esfuerzo.', phone: 'Para más información, contáctenos por teléfono:' },
+  fr: { badge: 'Valeur de 13,80 $', title: 'Premier service : nous fournissons les produits de nettoyage', sub: 'Inscrivez-vous par courriel et nous appliquons un crédit de 12 $ sur les produits de nettoyage à votre premier service — une valeur de 13,80 $ taxes incluses. Une fois par client.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon crédit produits de 12 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: 'Crédit produits de 12 $ appliqué — valeur de 13,80 $, taxes incluses', caption: 'Premier service : produits fournis.', sound: 'Écouter', mute: 'Couper le son', phone: "Pour plus d'informations, contactez-nous par téléphone :" },
+  en: { badge: '$13.80 value', title: 'First service: we supply the cleaning products', sub: 'Join by email and we apply a $12 credit toward cleaning products on your first service — a $13.80 value with GST/QST included. Once per customer.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $12 products credit', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$12 products credit applied — $13.80 value, taxes included', caption: 'First service: products supplied.', sound: 'Listen', mute: 'Mute', phone: 'For more information, contact us by phone:' },
+  es: { badge: 'Valor de 13,80 $', title: 'Primera limpieza: suministramos los productos de limpieza', sub: 'Regístrese por correo electrónico y aplicamos un crédito de 12 $ en productos de limpieza en su primera limpieza — un valor de 13,80 $ impuestos incluidos. Una vez por cliente.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mi crédito de productos de 12 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: 'Crédito de productos de 12 $ aplicado — valor de 13,80 $, impuestos incluidos', caption: 'Primera limpieza: productos suministrados.', sound: 'Escuchar', mute: 'Silenciar', phone: 'Para más información, contáctenos por teléfono:' },
 };
 function applyPromoLang(lang: PromoLang): void {
   promoLang = lang;
   const tx = PROMO15_TEXT[lang];
   const set = (id: string, v: string) => { const el = $(id); if (el) el.textContent = v; };
-  set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
+  set('promo15Badge', tx.badge!); set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
   set('promo15EmailLabel', tx.email!); set('promo15ConsentText', tx.consent!);
   set('promo15Cta', tx.cta!); set('promo15No', tx.no!);
   set('promo15Caption', tx.caption!); set('promo15PhoneText', tx.phone!);
   document.querySelectorAll<HTMLElement>('[data-action="promo15-lang"]').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  // Three different speaking videos (Matt 2026-12-19): switching language
+  // swaps the actual file and spoken voice, not only captions/text.
+  const video = $('promo15Video') as HTMLVideoElement | null;
+  const sound = $('promo15Sound') as HTMLButtonElement | null;
+  if (sound) {
+    sound.textContent = promoSoundOn ? `🔊 ${tx.mute}` : `🔊 ${tx.sound}`;
+    sound.setAttribute('aria-pressed', String(promoSoundOn));
+  }
+  if (video) {
+    const nextSrc = PROMO15_VIDEO[lang];
+    const dlg = $('promo15') as HTMLDialogElement | null;
+    if (!video.src.endsWith(nextSrc)) {
+      video.src = nextSrc;
+      video.load();
+    }
+    video.muted = !promoSoundOn;
+    if (dlg?.open) void video.play().catch(() => { /* poster remains */ });
+  }
 }
 
 function maybeShowPromo15(): void {
   try {
-    if (localStorage.getItem(PROMO15_KEY + '_done')) return;
-  } catch { return; }
+    if (sessionStorage.getItem(PROMO15_KEY + '_seen')) return;
+  } catch { /* storage unavailable: still show */ }
   if (ctx?.customer) return; // known customer: no popup
   if (promo15Code()) return;
   const dlg = $('promo15') as HTMLDialogElement | null;
@@ -1402,13 +1468,21 @@ function maybeShowPromo15(): void {
   if (dlg.parentElement !== document.body) document.body.append(dlg);
   applyPromoLang(locale);
   dlg.showModal();
+  const video = dlg.querySelector<HTMLVideoElement>('video');
+  if (video) {
+    // Browsers block audible autoplay: start muted, one obvious tap on
+    // Listen restarts the same language video with its voice.
+    video.muted = !promoSoundOn;
+    void video.play().catch(() => { /* poster remains */ });
+  }
 }
 
 function closePromo15(done: boolean): void {
   const dlg = $('promo15') as HTMLDialogElement | null;
+  dlg?.querySelector<HTMLVideoElement>('video')?.pause();
   if (dlg?.open) dlg.close();
   if (done) {
-    try { localStorage.setItem(PROMO15_KEY + '_done', '1'); } catch { /* ignore */ }
+    try { sessionStorage.setItem(PROMO15_KEY + '_seen', '1'); } catch { /* ignore */ }
   }
 }
 
@@ -1519,7 +1593,7 @@ async function goNext(): Promise<boolean> {
   return true;
   } finally {
     navigationBusy = false;
-    buttons.forEach(button => { if (button.dataset.action === 'next') button.disabled = false; });
+    render(); // re-apply Continue guard state for the (new) step
   }
 }
 
@@ -1841,7 +1915,9 @@ function render(): void {
   if (stickyNext) {
     stickyNext.dataset.action = S.step === 'checkout' ? 'confirm' : 'next';
     stickyNext.textContent = t(S.step === 'checkout' ? 'checkout.confirm' : 'common.continue');
-    stickyNext.disabled = S.step === 'checkout';
+    const guard = STEP_GUARDS[S.step];
+    stickyNext.disabled =
+      S.step === 'checkout' || (S.step !== 'details' && guard ? !guard() : false);
     stickyNext.hidden = S.step === 'confirmation';
   }
   const nav = $('nav');
@@ -2016,6 +2092,16 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   'promo15-submit': () => { void submitPromo15(); },
   'promo15-close': () => { closePromo15(true); },
   'promo15-lang': (el) => { const l = el.dataset.lang as PromoLang; applyPromoLang(l); locale = l; persistLocale(locale); applyLocale(); },
+  'promo15-sound': () => {
+    promoSoundOn = !promoSoundOn;
+    const video = $('promo15Video') as HTMLVideoElement | null;
+    if (video) {
+      video.muted = !promoSoundOn;
+      if (promoSoundOn) video.currentTime = 0;
+      void video.play().catch(() => { /* poster remains */ });
+    }
+    applyPromoLang(promoLang);
+  },
 
   'pick-payment': (el) => {
     paymentChoice = el.dataset.payment === 'interac' ? 'interac' : 'card';
@@ -2489,7 +2575,7 @@ export async function boot(): Promise<void> {
   setupInstallExperience();
   setBoot('BOOTING');
   applyLocale();
-  // The $15 first-visit pop-up must not depend on the catalogue loading.
+  // The first-service products pop-up must not depend on the catalogue loading.
   setTimeout(maybeShowPromo15, 2500);
 
   try {
@@ -2537,6 +2623,7 @@ export async function boot(): Promise<void> {
   }
 
   render();
+  void refreshQuote();
   setBoot('READY');
   // Non-essential: never blocks first paint.
   void loadPromotions();
@@ -2553,8 +2640,13 @@ function openBooking(): void {
   if (book) $('bookingMount')?.append(book);
   const sticky = $('sticky');
   if (sticky) dialog.append(sticky);
-  if (!S.serviceOptionId && S.step !== 'service') { S.step = 'service'; render(); }
+  // Every Book tap opens at step 1 Service (Matt 2026-12-18; proof 23:29
+  // resumed at step 5 Address blank after reload). Selections are kept,
+  // the address is never persisted, and the total is priced on open.
+  if (S.step !== 'confirmation') S.step = 'service';
   if (!dialog.open) dialog.showModal();
+  render();
+  void refreshQuote();
   renderLedger();
   document.querySelector<HTMLElement>('.help-fab')?.style.setProperty('display', 'none');
   renderLedger();

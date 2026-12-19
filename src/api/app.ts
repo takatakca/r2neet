@@ -58,6 +58,7 @@ import {
   amountDueNowCents,
 } from '../payments/payment-service.js';
 import { QuoteRevalidator, REPRICE_COPY } from '../payments/reprice.js';
+import { PromotionClaimService, NEW_CUSTOMER_FAMILY } from '../promotions/claims.js';
 import {
   securityHeaders,
   requireHttps,
@@ -309,7 +310,7 @@ const quoteSchema = z
     addressId: z.string().optional(),
     /** Guest address selection: server resolves distance from this place. */
     placeId: z.string().min(1).max(512).optional(),
-    /** Discount code presented by the customer (e.g. email-signup BIENVENUE15). */
+    /** Discount code presented by the customer (e.g. email-signup BIENVENUE12). */
     promotionCode: z.string().trim().max(64).optional(),
     /** Optional second employee: Basic +$35/h, Deep +$45/h, max 2 total. */
     extraCleaner: z.boolean().optional(),
@@ -2404,8 +2405,38 @@ export function createApi(deps: ApiDeps) {
 
       const quoteRow = await prisma.quote.findUnique({
         where: { id: input.quoteId },
-        select: { requestSnapshot: true },
+        select: { requestSnapshot: true, priceSnapshot: true },
       });
+      // First-service products credit (Matt 2026-12-19 06:23): $12 toward
+      // products, once per customer. Guest quotes apply it provisionally;
+      // verify + reserve the claim before confirming so a returning
+      // customer never collects it twice.
+      const promotionApplied = (
+        quoteRow?.priceSnapshot as {
+          snapshot?: { promotionApplied?: { id: string; code: string; amountCents: number } | null };
+        } | null
+      )?.snapshot?.promotionApplied ?? null;
+      const claims = new PromotionClaimService(prisma, now);
+      let productsClaim: { id: string } | null = null;
+      if (promotionApplied?.code === 'BIENVENUE12') {
+        const priorBookings = await prisma.booking.count({
+          where: { customerId, status: { not: 'CANCELLED' } },
+        });
+        if (priorBookings > 0 || !(await claims.isEligible(customerId, NEW_CUSTOMER_FAMILY))) {
+          throw new ApiError(
+            409,
+            'QUOTE_REPRICE_REQUIRED',
+            'The first-service products credit has already been used on this account. Refresh your price to continue.',
+          );
+        }
+        productsClaim = await claims.reserve({
+          customerId,
+          promotionId: promotionApplied.id,
+          promotionFamily: NEW_CUSTOMER_FAMILY,
+          amountCents: promotionApplied.amountCents,
+          quoteId: input.quoteId,
+        });
+      }
       const extraCleaner =
         (quoteRow?.requestSnapshot as { extraCleaner?: boolean } | null)?.extraCleaner === true;
       const effectiveService = withEffectiveCrew(service, extraCleaner);
@@ -2425,9 +2456,13 @@ export function createApi(deps: ApiDeps) {
           },
         });
       } catch (e) {
+        if (productsClaim) await claims.release(productsClaim.id, 'BOOKING_FAILED').catch(() => {});
         // Free the key so a genuine retry can run.
         if (recordId) await idempotency.abandon(recordId);
         throw e;
+      }
+      if (productsClaim) {
+        await claims.redeem(productsClaim.id, booking.id).catch(() => {});
       }
 
       // Owner order 2026-12-18: Matt is pinged (email, plus SMS when a
@@ -2910,8 +2945,9 @@ export function createApi(deps: ApiDeps) {
 
   /**
    * Publicly advertisable welcome offers, read from the promotion engine.
-   * Matt 2026-12-18 21:46: $15 off first service, no $20 offer; this returns whatever is actually
-   * seeded and active, so the marketing can never drift from the rules.
+   * Matt 2026-12-19 06:23: no $15 / 15% signup discount. First service,
+   * R2NETTE supplies the cleaning products: $12 credit, $13.80 value with
+   * GST/QST. Returns whatever is seeded/active so marketing cannot drift.
    */
   app.get(
     '/api/v1/promotions/public',
@@ -2929,9 +2965,13 @@ export function createApi(deps: ApiDeps) {
           code: p.code,
           label: p.label,
           amountCents: p.amountCents,
+          // $12.00 + 5% GST + 9.975% QST = $13.80 taxes included.
+          valueWithTaxCents: p.amountCents === null ? null : Math.round(p.amountCents * 1.14975),
           categoryId: p.categoryId,
         })),
         maxAmountCents: promos[0]?.amountCents ?? null,
+        maxValueWithTaxCents:
+          promos[0]?.amountCents == null ? null : Math.round(promos[0].amountCents * 1.14975),
       });
     }),
   );
@@ -2975,9 +3015,8 @@ export function createApi(deps: ApiDeps) {
   );
 
 
-  // Email-signup popup ($15 off first service). Capture only, with explicit
-  // consent; this endpoint sends NO email. The returned code is applied to
-  // the quote by the pricing engine (non-stacking, best single discount).
+  // Email-signup popup (first service: cleaning products supplied, $12
+  // credit = $13.80 with tax). Capture only, explicit consent; sends NO email.
   app.post(
     '/api/v1/leads/email-signup',
     wrap(async (req, res) => {
@@ -2994,10 +3033,11 @@ export function createApi(deps: ApiDeps) {
           email: body.email,
           locale: body.locale ?? 'fr',
           consentAt: now(),
+          promoCode: 'BIENVENUE12',
         },
-        update: { locale: body.locale ?? undefined, consentAt: now() },
+        update: { locale: body.locale ?? undefined, consentAt: now(), promoCode: 'BIENVENUE12' },
       });
-      res.status(201).json({ ok: true, promoCode: lead.promoCode, discountCents: 1500 });
+      res.status(201).json({ ok: true, promoCode: 'BIENVENUE12', discountCents: 1200, valueWithTaxCents: 1380 });
     }),
   );
 
