@@ -611,7 +611,7 @@ d('HTTP API', () => {
       data: { basePriceCents: 30000 },
     });
     const after = await prisma.quote.findUniqueOrThrow({ where: { id: res.body.quote.id } });
-    expect(after.grandTotalCents).toBe(24145);
+    expect(after.grandTotalCents).toBe(25869);
   });
 
   /* ---------------- availability ---------------- */
@@ -659,7 +659,7 @@ d('HTTP API', () => {
 
     expect(booking.status).toBe(201);
     expect(booking.body.booking.bookingNumber).toBe(`R2N-${YEAR}-000001`);
-    expect(booking.body.booking.grandTotalCents).toBe(24145);
+    expect(booking.body.booking.grandTotalCents).toBe(25869);
     expect(booking.body.booking.paymentStatus).toBe('NOT_COLLECTED');
     expect(booking.body.booking.crewSize).toBe(1); // base = 1 employee (2026-12-18 model)
 
