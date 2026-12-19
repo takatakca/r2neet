@@ -23,6 +23,7 @@ import {
 import { api, ApiError } from '../web/src/lib/api.js';
 import { extraEmployeeOffer } from '../web/src/lib/extra-employee.js';
 import { familySwitchTarget, shouldCloseOpenFamily } from '../web/src/lib/family-switch.js';
+import { isRetryableQuoteError, QUOTE_RETRY_DELAYS_MS } from '../web/src/lib/quote-retry.js';
 
 
 /** Minimal localStorage for the node test environment. */
@@ -981,4 +982,21 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(fam).toContain('if (match) await refreshQuote();');
     expect(main).toContain('S.familyId = service.categoryId;');
   });
+  it('live FAIL after PR #100: Deep quote transient failure retries, total fills', () => {
+    // Deploy-window 503 / network errors retry; validation 4xx do not.
+    expect(isRetryableQuoteError(new ApiError('API_UNAVAILABLE', 'x', 503))).toBe(true);
+    expect(isRetryableQuoteError(new ApiError('NETWORK', 'x', 0))).toBe(true);
+    expect(isRetryableQuoteError(new TypeError('fetch failed'))).toBe(true);
+    expect(isRetryableQuoteError(new ApiError('VALIDATION', 'x', 400))).toBe(false);
+    expect(isRetryableQuoteError(new ApiError('UNAUTHORIZED', 'x', 401))).toBe(false);
+    expect(QUOTE_RETRY_DELAYS_MS.length).toBeGreaterThanOrEqual(3);
+    // Wiring: refreshQuote loops with backoff, latest seq only, error
+    // surfaces only after retries are exhausted.
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const rq = main.slice(main.indexOf('async function refreshQuote'), main.indexOf('function renderLedger'));
+    expect(rq).toContain('isRetryableQuoteError(e)');
+    expect(rq).toContain('QUOTE_RETRY_DELAYS_MS[attempt]');
+    expect(rq).toContain('if (seq !== quoteSeq) return;');
+  });
+
 });

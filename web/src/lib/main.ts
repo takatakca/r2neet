@@ -48,6 +48,7 @@ import {
 import { checkoutMode, mapPaymentError, type PaymentConfig } from './checkout.js';
 import { extraEmployeeOffer } from './extra-employee.js';
 import { familySwitchTarget, shouldCloseOpenFamily } from './family-switch.js';
+import { isRetryableQuoteError, QUOTE_RETRY_DELAYS_MS } from './quote-retry.js';
 
 type BootState = 'BOOTING' | 'READY' | 'API_UNAVAILABLE' | 'FRONTEND_ERROR';
 
@@ -820,23 +821,38 @@ async function refreshQuote(): Promise<void> {
     S.productSupplyOption ??
     (s.productSupplyMode === 'REQUIRED_SELECTION' ? 'CLIENT_SUPPLIED' : undefined);
   const seq = ++quoteSeq;
-  try {
-    const res = await api.quote({
-      serviceOptionId: S.serviceOptionId!,
-      frequency,
-      productSupplyOption,
-      addressId: S.addressId ?? undefined,
-      placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
-      addOns: selectedAddOns(),
-      extraCleaner: S.extraCleaner === true,
-      promotionCode: promo15Code() ?? undefined,
-    });
-    if (seq !== quoteSeq) return;
-    quote = res.quote;
-    paymentCfg = null;
-    renderLedger();
-  } catch (e) {
-    showError(e);
+  // Transient quote failures (deploy-window 503, network blip) retry
+  // with backoff: after a Basic↔Deep switch the stale quote is already
+  // cleared, so one failed request left the total at "—" forever
+  // (live FAIL 2026-12-19 after PR #100). Only the latest refresh
+  // retries/renders; a superseded one stops silently.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await api.quote({
+        serviceOptionId: S.serviceOptionId!,
+        frequency,
+        productSupplyOption,
+        addressId: S.addressId ?? undefined,
+        placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
+        addOns: selectedAddOns(),
+        extraCleaner: S.extraCleaner === true,
+        promotionCode: promo15Code() ?? undefined,
+      });
+      if (seq !== quoteSeq) return;
+      quote = res.quote;
+      paymentCfg = null;
+      renderLedger();
+      return;
+    } catch (e) {
+      if (seq !== quoteSeq) return;
+      const delay = QUOTE_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined || !isRetryableQuoteError(e)) {
+        showError(e);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (seq !== quoteSeq) return;
+    }
   }
 }
 
