@@ -250,3 +250,15 @@ Delivery remains **disabled** even though the receiver route is present in the v
 
 Local check: `tests/password-policy.test.ts`, `tests/takatak-signin-provider.test.ts` (hub calls, no password in any error), `tests/takatak-consent-cookie.test.ts` (stage, intent), `tests/takatak-signin.test.ts` (steps, stage guard, limits, no password in any cookie or body); real browser: `scripts/dev/signin-browser-check.cjs` against `scripts/dev/hub-stub.cjs` (69 checks, desktop English and phone French, see `RUN.md`).
 
+
+## 2026-12-14 — email/Google policy, OAuth claim boundary and discovery hardening
+
+**Authentication method policy:** the owner order recorded in decision 21 (2026-11-12) is email-code and Google only; phone-number/SMS sign-in remains disabled. The existing OIDC consent scope still includes the phone claim. That is a separate profile-data consent claim, not SMS login. Whether that claim is still required remains an owner-controlled scope decision; this continuation did not change the scope.
+
+**Configuration status:** R2NETTE's TAKATAK Auth integration requires TAKATAK_SUPABASE_URL, TAKATAK_SUPABASE_ANON_KEY, TAKATAK_OAUTH_CLIENT_ID, and a FIELD_ENCRYPTION_KEY of at least 32 characters for the encrypted consent handoff. The admin integration status is configuration presence/shape only, not proof that the remote issuer is reachable or that a real sign-in succeeded.
+
+**Provider discovery security:** PR #79, branch fix/auth-discovery-issuer-validation-20261214, validates the discovered issuer and each OIDC endpoint against the configured trusted HTTPS issuer, refuses redirects on provider fetches, and uses no-store. Exact-head CI at the pre-documentation head c60a28143b01c74ec1b4113e14028a5a25f9419b passed run 49263457095. This continuation adds configuration-status accuracy and documentation. Exact-head CI [49287726220](https://github.com/takatakca/r2neet/actions/runs/49287726220) passed all five jobs on source commit b2ebd413f06437fad2d582be4700ca8c8d9c5d73; this is source/CI evidence only and does not prove a production release. The PR remains unmerged and undeployed.
+
+**Fresh public GET check — 2026-12-14 07:11 EST:** r2nette.ca, www.r2nette.ca, /healthz, /readyz, and /api/v1/health returned HTTP 503. TAKATAK V1 /api/health/live, /api/health/ready, /api/health/version, and /api/integrations/mimt/jwks also returned HTTP 503. The legacy backend returned {"status":"ok"} and {"status":"ready"}, but its version endpoint reported served SHA 8e3614626d847e720c0c62a0ae9291486c0f844c, 43 commits behind backend main 02bb7debd52a7983688f2b7b125d50827a2f2f83. These are GET-only observations; no authentication transaction was attempted. Production SSO is not certified.
+
+**Next:** recover the R2NETTE and TAKATAK V1 public routes through authorized read-only Coolify inspection; reconcile backend served SHA; repair V1 PR #614's merged-JWKS import/type errors under its existing hold; then verify public issuer/JWKS and an authorized end-to-end browser sign-in. No production changes, account changes, email, SMS, merge or deployment were performed.
