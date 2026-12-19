@@ -38,6 +38,9 @@ function setup() {
   // refuse/customize, never covering the booking flow.
   banner.innerHTML=`<p class="privacy-text">${say('Témoins nécessaires toujours actifs; mesure et publicité seulement avec votre accord.','Necessary cookies always on; measurement and ads only with your permission.')} <a href="/privacy">${say('Confidentialité','Privacy')}</a></p><div class="privacy-actions"><button type="button" class="privacy-link" data-choice="manage">${say('Personnaliser','Customize')}</button><button type="button" class="privacy-ghost" data-choice="deny">${say('Refuser','Reject')}</button><button type="button" class="privacy-accept" data-choice="accept">${say('Accepter tout','Accept all')}</button></div><p role="status" id="privacyStatus"></p>`;
   banner.hidden=choice!==null;document.body.append(banner);
+  const publishHeight=()=>document.documentElement.style.setProperty('--privacy-h',banner.hidden?'0px':`${banner.offsetHeight}px`);
+  publishHeight();new ResizeObserver(publishHeight).observe(banner);
+  new MutationObserver(publishHeight).observe(banner,{attributes:true,attributeFilter:['hidden']});
   const manage=document.createElement('button');manage.className='privacy-manage';manage.type='button';manage.textContent=say('Mes témoins','Cookie choices');manage.addEventListener('click',openPreferences);document.body.append(manage);
   banner.addEventListener('click',e=>{const action=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-choice]')?.dataset.choice;if(action==='manage')openPreferences();if(action==='deny')void save(false,false);if(action==='accept')void save(true,true);});
   if (!choice?.marketing) clearMarketingCookies();
