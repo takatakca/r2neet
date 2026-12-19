@@ -112,9 +112,9 @@ d('quote revalidation', () => {
     expect(res.body.grandTotalCents).toBe(q.grandTotalCents);
   });
 
-  it('WEEKLY: the frequency discount won, so losing the welcome offer changes nothing', async () => {
-    // Basic $110 weekly: 25% = $27.50 beats the $15 welcome offer, so the
-    // offer was never claimed and its absence must not trigger a reprice.
+  it('WEEKLY: frequency + welcome offer stack, so losing the offer reprices', async () => {
+    // Basic $110 weekly: 25% = $27.50 and the $15 welcome offer both apply
+    // on the first visit, so losing the offer must trigger a reprice.
     const { cookie, customerId } = await login();
     const q = await quoteFor(cookie, 'WEEKLY');
     await claims.reserveAndRedeem({
@@ -128,9 +128,10 @@ d('quote revalidation', () => {
     const res = await request(app)
       .post(`/api/v1/quotes/${q.id}/revalidate`)
       .set('Cookie', cookie);
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('VALID');
-    expect(res.body.grandTotalCents).toBe(q.grandTotalCents);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('QUOTE_REPRICE_REQUIRED');
+    expect(res.body.reprice.previousTotalCents).toBe(q.grandTotalCents);
+    expect(res.body.reprice.newTotalCents).toBeGreaterThan(q.grandTotalCents);
   });
 
   it('MONTHLY: an already-used welcome offer triggers a reprice with old and new totals', async () => {

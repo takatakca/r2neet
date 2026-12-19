@@ -45,10 +45,9 @@ export class QuoteRevalidator {
   /**
    * Check a quote against the verified customer's real eligibility.
    *
-   * Returns VALID when nothing changed — the overwhelmingly common case, and
-   * notably the case where a frequency discount already beat the welcome
-   * offer, since a losing candidate was never claimed and losing it changes
-   * nothing.
+   * Returns VALID when nothing changed. Frequency discounts stack with the
+   * welcome offer on the first visit, so a consumed offer reprices even on
+   * weekly/monthly plans.
    */
   async revalidate(quoteId: string, customerId: string): Promise<RevalidationResult> {
     const quote = await this.prisma.quote.findUnique({ where: { id: quoteId } });
@@ -59,7 +58,7 @@ export class QuoteRevalidator {
 
     const expired = quote.expiresAt <= this.now();
     const usedProvisionalOffer =
-      quote.winningDiscountSource?.startsWith('NEW_CUSTOMER') ||
+      quote.winningDiscountSource?.includes('NEW_CUSTOMER') ||
       quote.warningCodes.includes('NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED');
 
     // Cheap exit: nothing to re-check.
