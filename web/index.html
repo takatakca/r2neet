@@ -2463,6 +2463,8 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
 .booking-dialog .opts.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 .booking-dialog .opt{min-width:0}
 .booking-dialog .opt-t{overflow-wrap:anywhere}
+/* Live proof 2026-12-19: "Studio" wrapped letter-by-letter in its tile. */
+.booking-dialog .property-size-grid .opt-t{overflow-wrap:normal;word-break:normal;white-space:nowrap}
 .booking-dialog .sticky .btn-primary:disabled{opacity:.45;box-shadow:none}
 @media(max-width:999px){
   .help-fab{bottom:calc(var(--privacy-h,0px) + var(--dock-h,0px) + 14px)}
@@ -2661,7 +2663,7 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
           <p class="landing-promotion-value">
             <span data-t="hero.offerPrefix">Up to</span>
             <strong id="promoValue">—</strong>
-            <span data-t="hero.offerSuffix">value — cleaning products supplied on your first service</span>
+            <span data-t="hero.offerSuffix">value, taxes included — cleaning products supplied on your first service</span>
           </p>
         </div>
       </div>
