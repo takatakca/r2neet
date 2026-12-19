@@ -76,11 +76,11 @@ const COPY: Record<Template, Record<'en' | 'fr', (v: TemplateVars) => RenderedMe
   BOOKING_REMINDER: {
     en: (v) => ({
       subject: 'Your cleaning is tomorrow',
-      body: `Hi ${v.firstName ?? 'there'}, a quick reminder that your cleaning is ${v.when} at ${v.address}. Reply or call (514) 825-2825 if anything has changed.`,
+      body: `Hi ${v.firstName ?? 'there'}, a quick reminder that your cleaning is ${v.when} at ${v.address}. Reply or call (514) 444-8578 if anything has changed.`,
     }),
     fr: (v) => ({
       subject: 'Votre ménage est demain',
-      body: `Bonjour ${v.firstName ?? ''}, petit rappel : votre ménage est ${v.when} au ${v.address}. Appelez le (514) 825-2825 si quelque chose a changé.`,
+      body: `Bonjour ${v.firstName ?? ''}, petit rappel : votre ménage est ${v.when} au ${v.address}. Appelez le (514) 444-8578 si quelque chose a changé.`,
     }),
   },
   BOOKING_CANCELLED: {
@@ -126,11 +126,11 @@ const COPY: Record<Template, Record<'en' | 'fr', (v: TemplateVars) => RenderedMe
   PAYMENT_FAILED: {
     en: (v) => ({
       subject: 'We could not process your payment',
-      body: `We could not charge ${v.amount} for your cleaning on ${v.when}. Your cleaning is still booked. Please update your card at ${v.manageUrl ?? 'r2nette.ca/account'} or call (514) 825-2825.`,
+      body: `We could not charge ${v.amount} for your cleaning on ${v.when}. Your cleaning is still booked. Please update your card at ${v.manageUrl ?? 'r2nette.ca/account'} or call (514) 444-8578.`,
     }),
     fr: (v) => ({
       subject: "Nous n'avons pas pu traiter votre paiement",
-      body: `Nous n'avons pas pu facturer ${v.amount} pour votre ménage du ${v.when}. Votre ménage est toujours réservé. Mettez votre carte à jour sur ${v.manageUrl ?? 'r2nette.ca/account'} ou appelez le (514) 825-2825.`,
+      body: `Nous n'avons pas pu facturer ${v.amount} pour votre ménage du ${v.when}. Votre ménage est toujours réservé. Mettez votre carte à jour sur ${v.manageUrl ?? 'r2nette.ca/account'} ou appelez le (514) 444-8578.`,
     }),
   },
   PAYMENT_ACTION_REQUIRED: {

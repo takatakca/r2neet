@@ -324,7 +324,7 @@ function initializeLoginPage(): void {
 
       phoneHint.textContent = `${digits.length} ${
         digits.length === 1 ? 'digit' : 'digits'
-      } so far. A Canadian mobile number is 10 digits, like (514) 825-2825.`;
+      } so far. A Canadian mobile number is 10 digits, like (514) 444-8578.`;
     }
   }
 

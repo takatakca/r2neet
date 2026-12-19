@@ -574,7 +574,7 @@ describe('landing page discovery metadata', () => {
     expect(match).not.toBeNull();
     const structuredData = JSON.parse(match![1]!) as Record<string, unknown>;
     expect(structuredData['@type']).toBe('CleaningService');
-    expect(structuredData.telephone).toBe('+1-514-825-2825');
+    expect(structuredData.telephone).toBe('+1-514-444-8578');
     expect(structuredData.areaServed).toEqual([
       { '@type': 'City', name: 'Montréal' },
       { '@type': 'City', name: 'Laval' },
@@ -746,6 +746,31 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain('/assets/products/own-products.svg');
     expect(main).toContain('kit-noneed');
     expect(main).not.toContain("? '/assets/hero.jpg'");
+  });
+
+  it('mobile proof 19:43: Decline visible, sticky never stale, dock only in booking', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    // Decline was white-on-white on the white sheet.
+    expect(html).toContain('.sheet .btn-ghost{background:#fff');
+    expect(html).toContain('.extra-pop-actions{display:flex');
+    // Sequence Accept -> duration Decline -> service Decline -> Basic 3 h:
+    // changing service/duration keeps products+address so refreshQuote can
+    // recalculate immediately; settle itself refreshes; no stale total text.
+    const pick = main.slice(main.indexOf("'pick-service'"), main.indexOf("'promo15-submit'"));
+    expect(pick).not.toContain('S.productSupplyOption = null');
+    expect(pick).not.toContain('S.addressSummary = null');
+    expect(main).toContain('void refreshQuote();\n  const resolve = extraPopupResolve;');
+    expect(main).toContain("staleTot.textContent = '—'");
+    // Popup names the exact chosen service.
+    expect(main).toContain("'Basic clean'");
+    expect(main).toContain("'Deep clean'");
+    // Continue dock only while the booking dialog is open; sticky above dock.
+    expect(main).toContain('const dialogOpen =');
+    expect(html).toContain('bottom:calc(var(--privacy-h,0px) + var(--dock-nav-h,0px))');
+    // Canonical reservations number, not the old public number.
+    expect(html).toContain('(514) 444-8578');
+    expect(html).not.toContain('825-2825');
   });
 
   it('promo15 dialog is hoisted out of the hidden scrim and retries', () => {
