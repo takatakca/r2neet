@@ -63,16 +63,23 @@ header .sub{opacity:.72;font-size:14px;margin-top:4px}
 .issues{display:grid;gap:8px;margin-top:10px}
 .issue{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;text-align:left;font-size:15px;width:100%}
 .page{display:none}.page.on{display:block}
+.stepper{display:flex;gap:4px;margin:14px 0}
+.stepper span{height:5px;flex:1;border-radius:99px;background:var(--mist)}
+.stepper span.on{background:var(--aqua)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">R2<span>NETTE</span></div>
+  <img src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE" style="height:26px;display:block" onerror="this.outerHTML='<div class=&quot;brand&quot;>R2<span>NETTE</span></div>'">
   <h1 id="hTitle">My jobs</h1>
   <div class="sub" id="hSub"></div>
 </header>
 <div class="wrap">
+  <div id="installBar" class="note" hidden style="display:flex;gap:12px;align-items:center;justify-content:space-between">
+    <span><b>Install R2NETTE Crew</b><br><span style="color:var(--muted)">Your jobs, one tap from the home screen.</span></span>
+    <button class="btn btn-go" style="flex:none" data-act="installCrew">Install</button>
+  </div>
   <div id="list" class="page on"></div>
   <div id="detail" class="page"></div>
 </div>
@@ -226,6 +233,21 @@ document.addEventListener('click', (event) => {
   if (target.hasAttribute('data-b')) args.push(target.getAttribute('data-b'));
   fn(...args);
 });
+
+let INSTALL_PROMPT = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  INSTALL_PROMPT = event;
+  document.getElementById('installBar').hidden = false;
+});
+window.installCrew = async () => {
+  if(!INSTALL_PROMPT) return;
+  await INSTALL_PROMPT.prompt();
+  const choice = await INSTALL_PROMPT.userChoice.catch(() => null);
+  if(choice?.outcome === 'accepted') document.getElementById('installBar').hidden = true;
+  INSTALL_PROMPT = null;
+};
+window.addEventListener('appinstalled', () => { document.getElementById('installBar').hidden = true; });
 
 load();
 </script>
