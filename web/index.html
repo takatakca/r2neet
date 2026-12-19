@@ -2394,6 +2394,40 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
   dialog.booking-dialog{width:100vw;max-width:100vw;height:auto;max-height:94dvh;margin:auto 0 0;border-radius:20px 20px 0 0}
   .booking-dialog .booking{padding:8px 10px 12px}
 }
+
+/* One question per screen (Matt 2026-12-18 21:46) — interactive 2027 flow:
+   full-screen clean pop-up, each choice slides to the next screen, poof.
+   Never stacked completed cards, never a giant summary. */
+.booking-dialog .booking-summary-mobile{display:none!important}
+.booking-dialog .booking-stage-top{display:none}
+.booking-dialog .phases{display:flex;gap:4px;padding:10px 2px 2px;overflow:visible}
+.booking-dialog .phase{flex:1 1 0;height:4px;min-width:0;padding:0;border:0;border-radius:99px;background:var(--line);font-size:0}
+.booking-dialog .phase:before{display:none}
+.booking-dialog .phase .phase-label{display:none}
+.booking-dialog .phase.done{background:#12A79B}
+.booking-dialog .phase.on{background:#0B6FC4}
+.booking-dialog .step h2{font-size:26px;line-height:1.15;margin-bottom:6px}
+.booking-dialog .step p.sub{font-size:15px;margin-bottom:16px}
+.booking-dialog .opt{min-height:60px;padding:14px 16px}
+.booking-dialog .fam{min-height:92px;padding:18px}
+.booking-dialog .tile{min-height:58px}
+.booking-dialog .kit-img{width:88px;min-height:88px}
+.booking-dialog .freq{min-height:60px;padding:14px 16px}
+@keyframes slideFwd{from{opacity:0;transform:translateX(42px)}to{opacity:1;transform:none}}
+@keyframes slideBack{from{opacity:0;transform:translateX(-42px)}to{opacity:1;transform:none}}
+.booking-dialog .step.slide-fwd{animation:slideFwd .38s cubic-bezier(.22,.9,.28,1)}
+.booking-dialog .step.slide-back{animation:slideBack .38s cubic-bezier(.22,.9,.28,1)}
+@media(prefers-reduced-motion:reduce){.booking-dialog .step.slide-fwd,.booking-dialog .step.slide-back{animation:none}}
+#headerBack{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;font-size:17px;display:grid;place-items:center;flex:none}
+#headerBack[hidden]{display:none}
+@media(max-width:700px){dialog.booking-dialog{height:100dvh;max-height:100dvh;margin:0;border-radius:0}}
+
+/* Coupon pop-up (Matt 2026-12-18 21:46): $15 fixed, real photo, FR/EN/ES */
+.promo15{padding:0 24px 20px;overflow:hidden}
+.promo15-img{display:block;width:calc(100% + 48px);margin:0 -24px 16px;height:170px;object-fit:cover}
+.promo15-lang{display:flex;gap:4px;margin-bottom:12px}
+.promo15-lang button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-weight:800;font-size:13px;cursor:pointer;min-height:34px}
+.promo15-lang button[aria-pressed="true"]{background:#0B6FC4;color:#fff;border-color:#0B6FC4}
 </style>
 </head>
 <body data-boot="BOOTING">
@@ -2740,7 +2774,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 </section>
 </main>
 
-<dialog id="bookingDialog" class="booking-dialog" aria-labelledby="bookingDialogTitle"><div class="booking-dialog-header"><strong id="bookingDialogTitle" data-t="booking.title">Your cleaning, step by step</strong><span class="booking-dialog-tools"><span class="lang-switch" role="group" aria-label="Language / Langue"><button type="button" data-action="set-locale" data-locale="fr" aria-pressed="false">FR</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="false">EN</button></span><button type="button" data-action="close-booking" aria-label="Close / Fermer" title="Close / Fermer">✕</button></span></div><div id="bookingMount"></div></dialog>
+<dialog id="bookingDialog" class="booking-dialog" aria-labelledby="bookingDialogTitle"><div class="booking-dialog-header"><button type="button" id="headerBack" data-action="back" aria-label="Back / Retour" hidden>←</button><strong id="bookingDialogTitle" data-t="booking.title">Your cleaning, step by step</strong><span class="booking-dialog-tools"><span class="lang-switch" role="group" aria-label="Language / Langue"><button type="button" data-action="set-locale" data-locale="fr" aria-pressed="false">FR</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="false">EN</button></span><button type="button" data-action="close-booking" aria-label="Close / Fermer" title="Close / Fermer">✕</button></span></div><div id="bookingMount"></div></dialog>
 <footer>
   <div class="f-sky" aria-hidden="true"><svg viewBox="0 0 1200 150" preserveAspectRatio="none"><g fill="currentColor">
     <rect x="40" y="86" width="34" height="64"/><rect x="90" y="54" width="26" height="96"/>
@@ -2782,16 +2816,22 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 <div class="scrim" id="sheet">
   
 <dialog id="promo15" class="promo15" aria-labelledby="promo15Title">
+  <video class="promo15-img" src="https://videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4" poster="https://images.pexels.com/videos/9473221/pexels-photo-9473221.jpeg?cs=tinysrgb&w=540" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
   <button type="button" class="promo15-x" data-action="promo15-close" aria-label="Close">✕</button>
-  <div class="promo15-badge">−15 %</div>
-  <h2 id="promo15Title" data-t="promo15.title">Get 15% off your first booking</h2>
-  <p data-t="promo15.sub">Join by email and we apply code BIENVENUE15 to your first booking right away.</p>
-  <label class="fl" for="promo15Email" data-t="promo15.email">Your email</label>
+  <div class="promo15-lang" role="group" aria-label="Language / Langue / Idioma">
+    <button type="button" data-action="promo15-lang" data-lang="fr">FR</button>
+    <button type="button" data-action="promo15-lang" data-lang="en">EN</button>
+    <button type="button" data-action="promo15-lang" data-lang="es">ES</button>
+  </div>
+  <div class="promo15-badge">−15 $</div>
+  <h2 id="promo15Title">Get $15 off your first service</h2>
+  <p id="promo15Sub">Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.</p>
+  <label class="fl" for="promo15Email" id="promo15EmailLabel">Your email</label>
   <input class="inp" id="promo15Email" type="email" autocomplete="email" placeholder="you@example.com">
-  <label class="promo15-consent"><input type="checkbox" id="promo15Consent"> <span data-t="promo15.consent">Yes, email me offers from R2NETTE. I can unsubscribe anytime.</span></label>
+  <label class="promo15-consent"><input type="checkbox" id="promo15Consent"> <span id="promo15ConsentText">Yes, email me offers from R2NETTE. I can unsubscribe anytime.</span></label>
   <div class="err" id="promo15Err" hidden></div>
-  <button type="button" class="btn btn-primary full" data-action="promo15-submit" data-t="promo15.cta">Apply my 15% off</button>
-  <button type="button" class="link promo15-no" data-action="promo15-close" data-t="promo15.close">No thanks</button>
+  <button type="button" class="btn btn-primary full" data-action="promo15-submit" id="promo15Cta">Apply my $15 off</button>
+  <button type="button" class="link promo15-no" data-action="promo15-close" id="promo15No">No thanks</button>
 </dialog>
 <div class="sheet" role="dialog" aria-modal="true">
     <button class="close" data-action="close-sheet" aria-label="Close">×</button>

@@ -805,4 +805,23 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(html).toContain('aria-label="Close / Fermer"');
     expect(html).toContain('.booking-dialog .booking-summary-mobile{flex-wrap:wrap');
   });
+  it('one question per screen 21:46: slide, thin progress, back arrow, no stack', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    expect(main).toContain('const shown = new Set([S.step]);');
+    expect(main).toContain("slideDir === 'back' ? 'slide-back' : 'slide-fwd'");
+    expect(html).toContain('@keyframes slideFwd');
+    expect(html).toContain('id="headerBack" data-action="back"');
+    expect(html).toContain('.booking-dialog .phase{flex:1 1 0;height:4px');
+  });
+  it('coupon 21:46: $15 fixed, real photo, FR/EN/ES selector, no $20', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(html).toContain('videos.pexels.com/video-files/9473221/9473221-sd_540_960_24fps.mp4');
+    expect(html).toContain('autoplay muted loop playsinline');
+    expect(html).toContain('data-lang="es"');
+    expect(html).toContain('−15 $');
+    expect(main).toContain('15 $ de descuento en su primer servicio');
+    expect(html).not.toContain('Up to $20');
+  });
 });

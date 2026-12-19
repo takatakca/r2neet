@@ -2910,7 +2910,7 @@ export function createApi(deps: ApiDeps) {
 
   /**
    * Publicly advertisable welcome offers, read from the promotion engine.
-   * The brand board shows "up to $20 off"; this returns whatever is actually
+   * Matt 2026-12-18 21:46: $15 off first service, no $20 offer; this returns whatever is actually
    * seeded and active, so the marketing can never drift from the rules.
    */
   app.get(
@@ -2975,7 +2975,7 @@ export function createApi(deps: ApiDeps) {
   );
 
 
-  // Email-signup popup (-15% first booking). Capture only, with explicit
+  // Email-signup popup ($15 off first service). Capture only, with explicit
   // consent; this endpoint sends NO email. The returned code is applied to
   // the quote by the pricing engine (non-stacking, best single discount).
   app.post(
@@ -2985,7 +2985,7 @@ export function createApi(deps: ApiDeps) {
         .object({
           email: z.string().trim().toLowerCase().email().max(254),
           consent: z.literal(true),
-          locale: z.enum(['fr', 'en']).optional(),
+          locale: z.enum(['fr', 'en', 'es']).optional(),
         })
         .parse(req.body);
       const lead = await prisma.emailLead.upsert({
@@ -2997,7 +2997,7 @@ export function createApi(deps: ApiDeps) {
         },
         update: { locale: body.locale ?? undefined, consentAt: now() },
       });
-      res.status(201).json({ ok: true, promoCode: lead.promoCode, discountPercent: 15 });
+      res.status(201).json({ ok: true, promoCode: lead.promoCode, discountCents: 1500 });
     }),
   );
 

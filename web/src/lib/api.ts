@@ -106,7 +106,7 @@ export interface ProductSupplyOption {
 export interface FrequencyRule {
   frequency: string;
   label: { en: string; fr: string };
-  discountPercent: number;
+  discountCents: number;
 }
 
 export interface AddOnOption {
@@ -296,7 +296,7 @@ export const api = {
   }) => call<{ quote: Quote }>('/api/v1/quotes', { method: 'POST', body: JSON.stringify(input) }),
 
   emailSignup: (email: string, locale: string) =>
-    call<{ ok: boolean; promoCode: string; discountPercent: number }>('/api/v1/leads/email-signup', {
+    call<{ ok: boolean; promoCode: string; discountCents: number }>('/api/v1/leads/email-signup', {
       method: 'POST',
       body: JSON.stringify({ email, consent: true, locale }),
     }),

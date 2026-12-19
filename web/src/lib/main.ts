@@ -101,6 +101,8 @@ const STEPS = [
 
 /** Furthest step reached (index in STEPS): later tabs stay locked until the customer gets there. */
 let furthestStep = 0;
+let prevStepIdx = 0;
+let slideDir = 'fwd';
 
 const $ = (id: string) => document.getElementById(id);
 
@@ -1343,12 +1345,31 @@ async function loadReviews(): Promise<void> {
 
 
 /* ------------------------------------------------------------------ */
-/* email signup popup: -15% first booking, once, never blocking        */
+/* email signup popup: $15 off first service, once, never blocking     */
 /* ------------------------------------------------------------------ */
 
 // First visit once only: closing (Close / No thanks) writes _done, a code
 // or a known customer also suppresses it forever. Absence on a profile
 // that already closed it is the intended behaviour, not a bug.
+
+type PromoLang = 'fr' | 'en' | 'es';
+let promoLang: PromoLang = 'en';
+const PROMO15_TEXT: Record<PromoLang, Record<string, string>> = {
+  fr: { title: '15 $ de rabais sur votre premier service', sub: 'Inscrivez-vous par courriel et nous appliquons le code BIENVENUE15 tout de suite. Une fois par client, non cumulable avec les autres offres.', email: 'Votre courriel', consent: 'Oui, envoyez-moi les offres R2NETTE par courriel. Désinscription en tout temps.', cta: 'Appliquer mon 15 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: '15 $ appliqué avec le code BIENVENUE15' },
+  en: { title: 'Get $15 off your first service', sub: 'Join by email and we apply code BIENVENUE15 right away. Once per customer, does not stack with other offers.', email: 'Your email', consent: 'Yes, email me offers from R2NETTE. I can unsubscribe anytime.', cta: 'Apply my $15 off', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$15 off applied with code BIENVENUE15' },
+  es: { title: '15 $ de descuento en su primer servicio', sub: 'Regístrese por correo electrónico y aplicamos el código BIENVENUE15 de inmediato. Una vez por cliente, no acumulable con otras ofertas.', email: 'Su correo electrónico', consent: 'Sí, envíenme ofertas de R2NETTE por correo electrónico. Puedo cancelar en cualquier momento.', cta: 'Aplicar mis 15 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: '15 $ aplicado con el código BIENVENUE15' },
+};
+function applyPromoLang(lang: PromoLang): void {
+  promoLang = lang;
+  const tx = PROMO15_TEXT[lang];
+  const set = (id: string, v: string) => { const el = $(id); if (el) el.textContent = v; };
+  set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
+  set('promo15EmailLabel', tx.email!); set('promo15ConsentText', tx.consent!);
+  set('promo15Cta', tx.cta!); set('promo15No', tx.no!);
+  document.querySelectorAll<HTMLElement>('[data-action="promo15-lang"]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+}
+
 function maybeShowPromo15(): void {
   try {
     if (localStorage.getItem(PROMO15_KEY + '_done')) return;
@@ -1367,6 +1388,7 @@ function maybeShowPromo15(): void {
   // The dialog ships nested in the hidden sheet scrim; a modal inside a
   // display:none ancestor never paints. Hoist it to <body> first.
   if (dlg.parentElement !== document.body) document.body.append(dlg);
+  applyPromoLang(locale === 'fr' ? 'fr' : 'en');
   dlg.showModal();
 }
 
@@ -1384,18 +1406,18 @@ async function submitPromo15(): Promise<void> {
   const err = $('promo15Err');
   const email = input?.value.trim() ?? '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !consent?.checked) {
-    if (err) { err.textContent = t('promo15.error'); err.hidden = false; }
+    if (err) { err.textContent = PROMO15_TEXT[promoLang].error!; err.hidden = false; }
     return;
   }
   try {
-    const res = await api.emailSignup(email, locale);
+    const res = await api.emailSignup(email, promoLang);
     try {
       localStorage.setItem(PROMO15_KEY + '_code', res.promoCode);
       localStorage.setItem(PROMO15_KEY + '_done', '1');
     } catch { /* ignore */ }
     if (!S.email) S.email = email;
     closePromo15(true);
-    toast(t('promo15.applied'), 'save');
+    toast(PROMO15_TEXT[promoLang].applied!, 'save');
     await refreshQuote();
     render();
   } catch (e) {
@@ -1420,16 +1442,17 @@ function visibleSteps(): string[] {
 
 function goTo(step: string): void {
   if (step === 'confirmation' && !bookingResult) return;
+  const order = visibleSteps();
+  const idx = order.indexOf(step);
+  slideDir = idx >= prevStepIdx ? 'fwd' : 'back';
+  prevStepIdx = Math.max(idx, 0);
   S.step = step as typeof S.step;
   saveDraft(S);
   render();
-  // Continuous one-page flow: unroll to the section on the same page,
-  // never a page change. Completed sections stay visible above.
-  const section = document.querySelector<HTMLElement>(`.step[data-step="${step}"]`);
-  if (section) {
-    section.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
-    return;
-  }
+  // One question per screen (Matt 2026-12-18 21:46): the next screen
+  // slides in, poof — never stacked completed cards.
+  const dialog = $('bookingDialog') as HTMLDialogElement | null;
+  if (dialog?.open) { dialog.scrollTop = 0; return; }
   const book = $('book');
   if (book) window.scrollTo({ top: book.offsetTop - 60, behavior: 'smooth' });
 }
@@ -1788,16 +1811,19 @@ function render(): void {
     (max, step, i) => (STEPS.indexOf(step as (typeof STEPS)[number]) <= furthestStep ? i : max),
     currentIdx,
   );
-  const shown = new Set(
-    S.step === 'confirmation' ? ['confirmation'] : order.slice(0, Math.max(currentIdx, furthestIdx) + 1),
-  );
+  void furthestIdx;
+  const shown = new Set([S.step]);
   document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
     const step = el.dataset.step ?? '';
     el.classList.toggle('on', shown.has(step));
     el.classList.toggle('current', step === S.step);
     el.classList.toggle('done', shown.has(step) && order.indexOf(step) < currentIdx);
   });
-  renderSectionSummaries(order, currentIdx);
+  document.querySelectorAll('.step-summary').forEach((b) => b.remove());
+  const cur = document.querySelector<HTMLElement>(`.step[data-step="${S.step}"]`);
+  if (cur) { cur.classList.remove('slide-fwd', 'slide-back'); void cur.offsetWidth; cur.classList.add(slideDir === 'back' ? 'slide-back' : 'slide-fwd'); }
+  const hb = $('headerBack') as HTMLButtonElement | null;
+  if (hb) hb.hidden = currentIdx === 0 || S.step === 'confirmation';
 
   const stickyNext = document.querySelector<HTMLButtonElement>('#sticky .btn-primary');
   if (stickyNext) {
@@ -1815,8 +1841,8 @@ function render(): void {
         : 'flex';
   }
   const back = $('backBtn');
-  // One continuous page: no Back button, earlier sections are right above.
   if (back) back.style.display = 'none';
+  if (nav && dialogOpen) nav.style.display = 'none';
 
   if (shown.has('service')) renderFamilies();
   if (shown.has('property')) renderProperty();
@@ -1980,6 +2006,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
   'promo15-submit': () => { void submitPromo15(); },
   'promo15-close': () => { closePromo15(true); },
+  'promo15-lang': (el) => { applyPromoLang(el.dataset.lang as PromoLang); },
 
   'pick-payment': (el) => {
     paymentChoice = el.dataset.payment === 'interac' ? 'interac' : 'card';
