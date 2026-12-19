@@ -2350,6 +2350,50 @@ body.dock-nav .sticky,dialog.booking-dialog .sticky{bottom:calc(var(--privacy-h,
 body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-events:none;transform:translateY(10px)}
 /* Property tiles: clean SVG icons, no emoji */
 .tile .ic svg{width:22px;height:22px;display:block;margin:0 auto}
+
+/* Compact booking menu (Matt 2026-12-18 21:44) — front page unchanged;
+   Book opens a SMALL menu, not giant stacked cards. Scoped to dialog. */
+.booking-dialog{width:min(560px,96vw);max-width:560px;max-height:92dvh;border-radius:20px}
+.booking-dialog-header{flex-wrap:nowrap;gap:8px;padding:8px 12px;min-height:48px}
+.booking-dialog-header strong{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.booking-dialog-tools{flex-wrap:nowrap;gap:6px;flex:none}
+.booking-dialog .lang-switch button{padding:5px 9px!important;min-height:30px!important;font-size:12px}
+.booking-dialog-tools [data-action="close-booking"]{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;font-size:17px;line-height:1;display:grid;place-items:center}
+.booking-dialog .booking{padding:10px 12px 14px}
+.booking-dialog .grid{margin-top:8px;display:block}
+.booking-dialog .booking-stage{padding:10px;border-radius:16px}
+.booking-dialog .booking-stage-top{margin-bottom:8px}
+.booking-dialog .booking-stage-context{display:none}
+.booking-dialog .booking-stage-label{font-size:12px}
+.booking-dialog .phases{padding:4px 2px;gap:2px}
+.booking-dialog .phase{padding:4px 2px;font-size:11px}
+.booking-dialog .booking-summary-mobile{flex-wrap:wrap;overflow:visible;gap:5px;margin-bottom:8px}
+.booking-dialog .booking-summary-mobile .booking-pill{white-space:normal;overflow:visible;text-overflow:clip;font-size:12px;padding:4px 9px}
+.booking-dialog .step{scroll-margin-top:56px}
+.booking-dialog .step.on + .step.on{margin-top:6px;padding-top:0;border-top:0}
+.booking-dialog .step-summary{min-height:46px;height:46px;padding:6px 10px;border-radius:12px;gap:8px}
+.booking-dialog .step-summary-check{width:20px;height:20px;font-size:11px}
+.booking-dialog .step-summary-text{font-size:13.5px}
+.booking-dialog .step-chevron{width:30px;height:30px}
+.booking-dialog .step:not(.collapsed) .step-summary{margin-bottom:8px}
+.booking-dialog .step h2{font-size:19px;margin-bottom:2px}
+.booking-dialog .step p.sub{font-size:13px;margin:0 0 8px}
+.booking-dialog .fam{min-height:72px;padding:13px 15px}
+.booking-dialog .opt{padding:9px 12px}
+.booking-dialog .tile{min-height:46px;padding:8px 4px}
+.booking-dialog .kit-img{width:64px;min-height:64px}
+.booking-dialog .kit-b{padding:9px 11px}
+.booking-dialog .freq{padding:10px 12px}
+.booking-dialog .addon-card{padding:8px 10px}
+.booking-dialog .inp{min-height:48px}
+.booking-dialog aside{display:none}
+.booking-dialog .sticky-in{gap:8px}
+.booking-dialog .sticky .btn-primary{min-height:52px;padding:12px 20px;font-size:16px}
+.booking-dialog .sticky .st .big{font-size:19px}
+@media(max-width:700px){
+  dialog.booking-dialog{width:100vw;max-width:100vw;height:auto;max-height:94dvh;margin:auto 0 0;border-radius:20px 20px 0 0}
+  .booking-dialog .booking{padding:8px 10px 12px}
+}
 </style>
 </head>
 <body data-boot="BOOTING">
@@ -2696,7 +2740,7 @@ body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0;pointer-
 </section>
 </main>
 
-<dialog id="bookingDialog" class="booking-dialog" aria-labelledby="bookingDialogTitle"><div class="booking-dialog-header"><strong id="bookingDialogTitle" data-t="booking.title">Your cleaning, step by step</strong><span class="booking-dialog-tools"><span class="lang-switch" role="group" aria-label="Language / Langue"><button type="button" data-action="set-locale" data-locale="fr" aria-pressed="false">FR</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="false">EN</button></span><button type="button" data-action="close-booking" data-t="booking.close">Save and close</button></span></div><div id="bookingMount"></div></dialog>
+<dialog id="bookingDialog" class="booking-dialog" aria-labelledby="bookingDialogTitle"><div class="booking-dialog-header"><strong id="bookingDialogTitle" data-t="booking.title">Your cleaning, step by step</strong><span class="booking-dialog-tools"><span class="lang-switch" role="group" aria-label="Language / Langue"><button type="button" data-action="set-locale" data-locale="fr" aria-pressed="false">FR</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="false">EN</button></span><button type="button" data-action="close-booking" aria-label="Close / Fermer" title="Close / Fermer">✕</button></span></div><div id="bookingMount"></div></dialog>
 <footer>
   <div class="f-sky" aria-hidden="true"><svg viewBox="0 0 1200 150" preserveAspectRatio="none"><g fill="currentColor">
     <rect x="40" y="86" width="34" height="64"/><rect x="90" y="54" width="26" height="96"/>

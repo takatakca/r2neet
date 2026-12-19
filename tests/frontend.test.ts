@@ -798,4 +798,11 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain("localStorage.getItem(PROMO15_KEY + '_done')");
     expect(main).toContain("localStorage.setItem(PROMO15_KEY + '_done', '1')");
   });
+  it('compact booking menu 21:44: small menu, 46px completed rows, X close', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    expect(html).toContain('Compact booking menu (Matt 2026-12-18 21:44)');
+    expect(html).toContain('.booking-dialog .step-summary{min-height:46px;height:46px');
+    expect(html).toContain('aria-label="Close / Fermer"');
+    expect(html).toContain('.booking-dialog .booking-summary-mobile{flex-wrap:wrap');
+  });
 });
