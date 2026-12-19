@@ -242,6 +242,7 @@ function applyLocale(): void {
   const addr = $('addrInput') as HTMLInputElement | null;
   if (addr) addr.placeholder = t('address.search');
   if (services.length) renderFamilies();
+  renderPromoValue();
   render();
   renderLedger();
 }
@@ -1329,6 +1330,16 @@ async function requestCallback(delay: 'NOW' | 'IN_FIVE_MINUTES'): Promise<void> 
  * offers change or are disabled the hero follows automatically. Nothing here
  * is typed in from the brand board.
  */
+let promoValueCents: number | null = null;
+/** Hero offer value in the CURRENT language ($13.80 EN / 13,80 $ FR-ES).
+ *  Re-rendered on every locale switch — it used to keep the format of the
+ *  language the page loaded in (live proof 2026-12-19 06:59). */
+function renderPromoValue(): void {
+  const value = $('promoValue');
+  if (!value || promoValueCents === null) return;
+  value.textContent = formatMoney(promoValueCents, locale);
+}
+
 async function loadPromotions(): Promise<void> {
   try {
     const p = await api.publicPromotions();
@@ -1338,22 +1349,8 @@ async function loadPromotions(): Promise<void> {
     if (!card || !value) return;
     card.hidden = false;
     // Hero shows the tax-included value: $12 + GST/QST = $13.80.
-    const target = p.maxValueWithTaxCents;
-    // Whole dollars at display size; cents only if the offer actually has them.
-    const show = (cents: number) =>
-      cents % 100 === 0 ? `$${Math.round(cents / 100)}` : formatMoney(cents, locale);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      value.textContent = show(target);
-      return;
-    }
-    const started = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - started) / 700);
-      const at = Math.round((target * (1 - Math.pow(1 - t, 3))) / 100) * 100;
-      value.textContent = show(t < 1 ? at : target);
-      if (t < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    promoValueCents = p.maxValueWithTaxCents;
+    renderPromoValue();
   } catch {
     /* no offer shown rather than a fabricated one */
   }
@@ -1552,14 +1549,16 @@ let navigationBusy = false;
 /** What must be true to leave each step; shared by Continue and the step tabs. */
 const STEP_GUARDS: Record<string, () => boolean> = {
   service: () => !!S.serviceOptionId,
-  property: () => !!S.propertyType,
+  property: () =>
+    !!S.propertyType &&
+    (!['apartment', 'condo'].includes(S.propertyType) || !!S.propertySize),
   products: () => {
     const s = svc();
     return !s || s.productSupplyMode === 'NOT_APPLICABLE' || !!S.productSupplyOption;
   },
   frequency: () => !!S.frequency,
   address: () => !!(S.addressId || S.addressPlaceId),
-  slots: () => !!hold,
+  slots: () => !!S.slotStartAt,
   details: () =>
     !!($('nm') as HTMLInputElement)?.value.trim() &&
     /\S+@\S+\.\S{2,}/.test(($('em') as HTMLInputElement)?.value ?? ''),
@@ -1581,6 +1580,36 @@ async function goNext(): Promise<boolean> {
     return false;
   }
   if (S.step === 'frequency' || S.step === 'address') await refreshQuote();
+  if (S.step === 'slots') {
+    // Tapping a time only selects it (Matt flow 2026-12-19): reserving —
+    // or the guest sign-in — happens here, on Continue, never on the tap.
+    if (!verified) {
+      toast(t('error.UNAUTHORIZED'));
+      saveDraft(S);
+      location.assign('/login?returnTo=%2F%23book');
+      return false;
+    }
+    if (!quote) await refreshQuote();
+    if (!quote || !S.slotStartAt) return false;
+    toast(t('hold.reserving'));
+    try {
+      const result = await api.createHold(
+        quote.id,
+        S.slotStartAt,
+        `hold:${quote.id}:${S.slotStartAt}`,
+      );
+      hold = result.hold;
+      startHoldTimer();
+    } catch (error) {
+      showError(error);
+      if (error instanceof ApiError && error.code === 'SLOT_UNAVAILABLE') {
+        S.slotStartAt = null;
+        saveDraft(S);
+        void loadSlots();
+      }
+      return false;
+    }
+  }
   if (S.step === 'details') {
     try {
       await persistBookingContact();
@@ -2017,10 +2046,24 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     S.familyId = id;
 
     if (svc() && svc()!.categoryId !== S.familyId) {
-      S.serviceOptionId = null;
+      // Switching Basic↔Deep reprices immediately at the same duration
+      // (live proof 2026-12-19: total stayed stale until a duration tap).
+      const minutes = svc()!.appointmentDurationMinutes;
+      const match = clientServiceOptions(id).find(
+        (option) => option.appointmentDurationMinutes === minutes,
+      );
+      S.serviceOptionId = match?.id ?? null;
+      S.slotStartAt = null;
+      hold = null;
+      selectedDay = null;
+      if (!match) quote = null;
+      saveDraft(S);
+      renderLedger();
+      if (match) void refreshQuote();
     }
 
     renderFamilies();
+    render();
 
     if (stacked) {
       // Bring the card and its options into view, whatever card was tapped.
@@ -2186,22 +2229,23 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
       }
       if (next === 'commercial') S.isShortTermRental = false;
     }
-    renderProperty();
     saveDraft(S);
+    render();
   },
 
   'pick-rental': (el) => {
     S.isShortTermRental = el.dataset.rental === 'true';
-    renderProperty();
     saveDraft(S);
+    render();
   },
 
   'pick-size': (el) => {
     S.propertySize = el.dataset.size!;
 
-    renderProperty();
     saveDraft(S);
-    advanceFrom('property');
+    // No auto-advance (Matt flow): total + Continue stay visible, the
+    // client taps Continue when ready.
+    render();
   },
 
   'pick-product': (el) => {
@@ -2326,49 +2370,13 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     void loadSlots();
   },
 
-  'pick-slot': async (el) => {
-    if (!verified) {
-      // Guests can pick an address and see times; reserving a slot is
-      // where the account is required. Say so plainly, then sign in.
-      toast(t('error.UNAUTHORIZED'));
-      S.step = 'address';
-      saveDraft(S);
-      location.assign('/login?returnTo=%2F%23book');
-      return;
-    }
+  'pick-slot': (el) => {
+    // Select only: enable Continue; reserving/sign-in happens on Continue.
     S.slotStartAt = el.dataset.slot!;
-
     saveDraft(S);
-
-    if (!quote) {
-      await refreshQuote();
-    }
-
-    if (!quote) return;
-
-    toast(t('hold.reserving'));
-
-    try {
-      const result = await api.createHold(
-        quote.id,
-        S.slotStartAt,
-        `hold:${quote.id}:${S.slotStartAt}`,
-      );
-
-      hold = result.hold;
-
-      startHoldTimer();
-      goTo('details');
-    } catch (error) {
-      showError(error);
-
-      if (
-        error instanceof ApiError &&
-        error.code === 'SLOT_UNAVAILABLE'
-      ) {
-        void loadSlots();
-      }
-    }
+    document.querySelectorAll<HTMLElement>('[data-action="pick-slot"]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.slot === S.slotStartAt)));
+    render();
   },
 
   'back-to-slots': () => {

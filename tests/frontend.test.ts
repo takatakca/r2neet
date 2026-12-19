@@ -915,4 +915,34 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain('Object.assign(S, { ...emptyDraft })');
     expect(main.indexOf('setTimeout(maybeShowPromo15, 2500)')).toBeLessThan(main.indexOf('await api.health()'));
   });
+
+  it('live proof 2026-12-19 06:59: hero format, ES how, reprice, size/slot Continue flow', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    // (1) hero value formats per language + taxes-included wording.
+    expect(formatMoney(1380, 'en')).toContain('13.80');
+    expect(formatMoney(1380, 'fr')).toContain('13,80');
+    expect(main).toContain('function renderPromoValue()');
+    expect(translate('en', 'hero.offerSuffix')).toContain('taxes included');
+    expect(translate('fr', 'hero.offerSuffix')).toContain('taxes incluses');
+    expect(translate('es', 'hero.offerSuffix')).toContain('impuestos incluidos');
+    // (2) ES how-it-works is translated, not English fallback.
+    expect(translate('es', 'how.title')).toBe('Una limpieza profesional en tres pasos simples.');
+    expect(translate('es', 'how.step1Title')).not.toBe(translate('en', 'how.step1Title'));
+    // (3) Basic<->Deep switch keeps same duration and reprices at once.
+    const fam = main.slice(main.indexOf("'pick-family'"), main.indexOf("'pick-service'"));
+    expect(fam).toContain('appointmentDurationMinutes === minutes');
+    expect(fam).toContain('void refreshQuote()');
+    // (4) Studio label never wraps letter-by-letter.
+    expect(html).toContain('.property-size-grid .opt-t{overflow-wrap:normal;word-break:normal;white-space:nowrap}');
+    // (5) property Continue needs a size; size tap does not auto-advance.
+    expect(main).toContain("!['apartment', 'condo'].includes(S.propertyType) || !!S.propertySize");
+    const size = main.slice(main.indexOf("'pick-size'"), main.indexOf("'pick-product'"));
+    expect(size).not.toContain('advanceFrom');
+    // (6) time tap selects only; hold/login happen on Continue (goNext).
+    const slot = main.slice(main.indexOf("'pick-slot'"), main.indexOf("'back-to-slots'"));
+    expect(slot).not.toContain('createHold');
+    expect(slot).not.toContain('location.assign');
+    expect(main).toContain('slots: () => !!S.slotStartAt');
+  });
 });
