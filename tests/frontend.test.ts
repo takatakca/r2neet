@@ -848,8 +848,10 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(main).toContain("es: '/assets/video/promo12-es.mp4'");
     expect(html).toContain('data-action="promo15-sound"');
     expect(html).toContain('data-lang="es"');
-    expect(html).toContain('$13.80 value');
-    expect(main).toContain('Primera limpieza: suministramos los productos de limpieza');
+    expect(html).toContain('$12 off your first service, applicable to cleaning products.');
+    expect(main).toContain('12 $ de rabais sur votre premier service, applicable sur les produits ménagers.');
+    expect(html).not.toContain('$13.80 value');
+    expect(main).toContain('12 $ de descuento en su primera limpieza, aplicable a los productos de limpieza.');
     expect(main).not.toContain('BIENVENUE15');
     expect(html).not.toContain('$15 off');
     expect(html).not.toContain('Up to $20');
@@ -858,9 +860,7 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
     const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
     const i18n = readFileSync(new URL('../web/src/i18n/index.ts', import.meta.url), 'utf8');
-    expect(main).toContain("Pour plus d'informations, contactez-nous par téléphone");
-    expect(main).toContain('Para más información, contáctenos por teléfono');
-    expect(main).toContain('For more information, contact us by phone');
+    expect(main).not.toContain("Pour plus d'informations, contactez-nous par téléphone");
     expect(html).toContain('tel:+15144448578');
     expect(i18n).toContain("export type Locale = 'en' | 'fr' | 'es';");
     expect(i18n).toContain("'service.title': '¿Qué tipo de limpieza?'");

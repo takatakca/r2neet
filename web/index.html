@@ -2479,6 +2479,7 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
 .promo15-logo{position:absolute;top:14px;left:16px;width:132px;max-width:42%;filter:drop-shadow(0 2px 8px rgba(0,0,0,.45))}
 .promo15-sound{position:absolute;right:14px;bottom:48px;border:0;border-radius:999px;padding:11px 16px;background:#fff;color:#0a2547;font-weight:850;box-shadow:0 8px 24px rgba(0,0,0,.28);cursor:pointer}
 .promo15-caption{bottom:16px;font-size:16px;padding:0 14px}
+.promo15-badge,#promo15Sub,.promo15-caption,.promo15-phone{display:none!important}.promo15-media .promo15-img{height:min(30dvh,240px)}.promo15 h2{font-size:21px;line-height:1.25;margin:4px 0 12px}.promo15-lang{margin-bottom:8px}.promo15-consent{margin:8px 0}.promo15-sound{bottom:14px}
 .confirm-logo{display:block;width:min(220px,72%);margin:0 auto 18px}
 .confirm-next{display:grid;gap:3px;margin:16px 0 0;padding:15px 17px;border:1px solid #bfe3dc;border-radius:16px;background:#effaf7;color:#0a2547}
 .confirm-next span{color:#54708c;font-size:14px;line-height:1.45}
@@ -2903,21 +2904,21 @@ body:has(dialog[open]) .help-fab,body:has(dialog[open]) .privacy-manage{display:
 <div class="scrim" id="sheet">
   
 <dialog id="promo15" class="promo15" aria-labelledby="promo15Title">
-  <div class="promo15-media"><video id="promo15Video" class="promo15-img" src="/assets/video/promo12-en.mp4" poster="/assets/services/basic.jpg" autoplay muted playsinline preload="auto" aria-label="R2NETTE cleaning video"></video><img class="promo15-logo" src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE"><button type="button" class="promo15-sound" id="promo15Sound" data-action="promo15-sound" aria-pressed="false">🔊 Listen</button><div class="promo15-caption" id="promo15Caption">A clean home, effortlessly.</div></div>
+  <div class="promo15-media"><video id="promo15Video" class="promo15-img" src="/assets/video/promo12-en.mp4" poster="/assets/services/basic.jpg" autoplay muted playsinline preload="auto" aria-label="R2NETTE cleaning video"></video><img class="promo15-logo" src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE"><button type="button" class="promo15-sound" id="promo15Sound" data-action="promo15-sound" aria-pressed="false">🔊 Listen</button><div class="promo15-caption" id="promo15Caption"></div></div>
   <button type="button" class="promo15-x" data-action="promo15-close" aria-label="Close">✕</button>
   <div class="promo15-lang" role="group" aria-label="Language / Langue / Idioma">
     <button type="button" data-action="promo15-lang" data-lang="fr">FR</button>
     <button type="button" data-action="promo15-lang" data-lang="en">EN</button>
     <button type="button" data-action="promo15-lang" data-lang="es">ES</button>
   </div>
-  <div class="promo15-badge" id="promo15Badge">$13.80 value</div>
-  <h2 id="promo15Title">First service: we supply the cleaning products</h2>
-  <p id="promo15Sub">Join by email and we apply a $12 credit toward cleaning products on your first service — a $13.80 value with GST/QST included. Once per customer.</p>
+  <div class="promo15-badge" id="promo15Badge"></div>
+  <h2 id="promo15Title">$12 off your first service, applicable to cleaning products.</h2>
+  <p id="promo15Sub"></p>
   <label class="fl" for="promo15Email" id="promo15EmailLabel">Your email</label>
   <input class="inp" id="promo15Email" type="email" autocomplete="email" placeholder="you@example.com">
-  <label class="promo15-consent"><input type="checkbox" id="promo15Consent"> <span id="promo15ConsentText">Yes, email me offers from R2NETTE. I can unsubscribe anytime.</span></label>
+  <label class="promo15-consent"><input type="checkbox" id="promo15Consent"> <span id="promo15ConsentText">Yes, R2NETTE offers by email.</span></label>
   <div class="err" id="promo15Err" hidden></div>
-  <button type="button" class="btn btn-primary full" data-action="promo15-submit" id="promo15Cta">Apply my $12 products credit</button>
+  <button type="button" class="btn btn-primary full" data-action="promo15-submit" id="promo15Cta">Apply my $12 discount</button>
   <p class="promo15-phone"><span id="promo15PhoneText">For more information, contact us by phone:</span> <a href="tel:+15144448578">514-444-8578</a></p>
   <button type="button" class="link promo15-no" data-action="promo15-close" id="promo15No">No thanks</button>
 </dialog>
