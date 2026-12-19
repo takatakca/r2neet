@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-19 | Taktak | fix/deep-quote-race-0757 → PR | active | Live FAIL after PR #100 cf60445: Basic 3h $155.22 tap Deep total cleared to — never filled $160.97; quote refresh retries transient network/5xx with backoff (deploy-window 503), 4xx surfaces at once, pricing unchanged | exact-head CI green → parent merges → deploy → live re-proof
+
 - 2026-12-19 | Taktak | fix/deep-reprice-0730 → PR | PR open, local tsc+657 tests+build OK | Live re-proof 07:30 EST after PR #99 (6c235ef): Basic 3h $155.22, tap Deep card total stayed $155.22 instead of $160.97 until duration tap (other 5 defects PASS); root-cause fix Basic↔Deep immediate reprice + regression test simulating type switch without duration tap; pricing unchanged | exact-head CI green → parent merges → deploy → live re-proof
 
 - 2026-12-19 | Taktak | fix/live-proof-polish-0659b → PR | PR open, local tsc+645 tests+build OK | Live-proof defects 06:59 EST: hero offer value per-language format + taxes-included wording, ES how-it-works translation, Basic↔Deep switch reprices immediately (same duration), Studio size label no letter-wrap, property Continue disabled until size + size tap no auto-advance, time tap selects only + Continue reserves/login; pricing/offer logic unchanged ($12/$13.80) | exact-head CI → main agent merges → deploy → live mobile proof
