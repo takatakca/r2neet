@@ -161,8 +161,8 @@ try {
     data: {
       customerId: customer.id,
       promotionFamily: 'NEW_CUSTOMER',
-      promotionId: 'promo_new_basic',
-      amountCents: 1500,
+      promotionId: 'promo_first_products_12',
+      amountCents: 1200,
       bookingId: booking.id,
       status: 'REDEEMED',
       redeemedAt: new Date(),

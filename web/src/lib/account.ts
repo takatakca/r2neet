@@ -16,7 +16,7 @@ import {
   maskPhoneDisplay,
   type Locale,
 } from '../i18n/index.js';
-import { ApiError, torontoDateKey, formatSlotTime, formatSlotDate } from './api.js';
+import { ApiError, buildIcs, torontoDateKey, formatSlotTime, formatSlotDate, type Booking } from './api.js';
 
 let locale: Locale = detectLocale();
 const t = (k: string, v: Record<string, string | number> = {}) => translate(locale, k, v);
@@ -64,6 +64,7 @@ let data: Overview | null = null;
 let rescheduling: AccountBooking | null = null;
 let rescheduleDay: string | null = null;
 let chosenSlot: string | null = null;
+const selectedBookingId = new URLSearchParams(location.search).get('booking');
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -107,6 +108,19 @@ function statusPill(b: AccountBooking): string {
   return `<span class="pill mut">${esc(t('status.confirmed'))}</span>`;
 }
 
+function jobTimeline(b: AccountBooking): string {
+  const crewDone = b.crewAssigned >= b.requiredStaffCount;
+  const visitDone = b.status === 'COMPLETED' || new Date(b.endAt).getTime() <= Date.now();
+  const steps: [string, boolean][] = [
+    [t('account.booked'), b.status !== 'CANCELLED'],
+    [t('account.crewStep'), crewDone],
+    [t('account.visitStep'), visitDone],
+    [t('account.doneStep'), b.status === 'COMPLETED'],
+  ];
+  return `<div class="job-timeline" aria-label="${esc(t('account.manage'))}">${steps.map(([label, done]) =>
+    `<div class="job-step${done ? ' done' : ''}">${esc(label)}</div>`).join('')}</div>`;
+}
+
 function bookingCard(b: AccountBooking, hero = false): string {
   // Short form on the card; the sheet shows the full date.
   const dayLabel = new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-CA', {
@@ -120,15 +134,16 @@ function bookingCard(b: AccountBooking, hero = false): string {
     ? `<div class="acts">
         ${b.canReschedule ? `<button class="btn btn-ghost" data-action="reschedule" data-id="${b.id}">${esc(t('account.reschedule'))}</button>` : ''}
         ${b.canCancel ? `<button class="btn ${hero ? 'btn-ghost' : 'btn-danger'}" data-action="cancel" data-id="${b.id}">${esc(t('account.cancel'))}</button>` : ''}
-        ${b.withinCutoff ? `<a class="btn btn-ghost" href="tel:+15148252825">${esc(t('account.callToChange'))}</a>` : ''}
+        ${b.withinCutoff ? `<a class="btn btn-ghost" href="tel:+15144448578">${esc(t('account.callToChange'))}</a>` : ''}
       </div>`
     : '';
   const cutoffNote = b.withinCutoff
     ? `<div class="note" style="margin-top:14px">${esc(t('account.cutoffNote'))}</div>`
     : '';
 
-  return `<div class="card${hero ? ' next' : ''}">
-    ${hero ? `<span class="bub" style="width:90px;height:90px;top:-24px;right:-18px"></span>` : ''}
+  const selected = selectedBookingId === b.id || selectedBookingId === b.bookingNumber;
+  return `<article class="card${hero ? ' next' : ''}${selected ? ' selected' : ''}" id="booking-${esc(b.id)}">
+    <div class="job-eyebrow">${esc(selected ? t('account.selected') : hero ? t('account.nextVisit') : t('account.manage'))} · ${esc(b.bookingNumber)}</div>
     <div class="row1">
       <div class="when"><div class="d">${esc(dayLabel)}</div>
         <div class="t">${esc(formatSlotTime(b.startAt, locale))}</div></div>
@@ -142,7 +157,15 @@ function bookingCard(b: AccountBooking, hero = false): string {
         </div>
       </div>
     </div>
-    <div class="acts"><a class="btn btn-ghost" href="${esc(gpsLinks(b.addressSummary).google)}" target="_blank" rel="noopener noreferrer">Google Maps</a><a class="btn btn-ghost" href="${esc(gpsLinks(b.addressSummary).waze)}" target="_blank" rel="noopener noreferrer">Waze</a><a class="btn btn-ghost" href="${esc(gpsLinks(b.addressSummary).apple)}" target="_blank" rel="noopener noreferrer">Apple Plans</a>${!paid && b.status !== 'CANCELLED' ? `<a class="btn btn-ghost" href="/payment?booking=${encodeURIComponent(b.id)}">${locale === 'fr' ? 'Paiement' : 'Payment'}</a>` : ''}</div>${cutoffNote}${actions}</div>`;
+    ${jobTimeline(b)}
+    <div class="quick-actions">
+      <button class="btn btn-ghost" data-action="download-ics" data-id="${b.id}">${esc(t('confirm.calendar'))}</button>
+      <a class="btn btn-ghost" href="${esc(gpsLinks(b.addressSummary).google)}" target="_blank" rel="noopener noreferrer">${esc(t('account.directions'))}</a>
+      <a class="btn btn-ghost" href="tel:+15144448578">${esc(t('account.call'))}</a>
+      <a class="btn btn-ghost" href="mailto:r2nette.ca@gmail.com?subject=${encodeURIComponent(b.bookingNumber)}">${esc(t('account.email'))}</a>
+      ${!paid && b.status !== 'CANCELLED' ? `<a class="btn btn-primary" href="/payment?booking=${encodeURIComponent(b.id)}">${esc(t('account.payment'))}</a>` : ''}
+      ${b.status === 'COMPLETED' || b.status === 'CANCELLED' ? `<a class="btn btn-primary" href="/#book">${esc(t('account.rebook'))}</a>` : ''}
+    </div>${cutoffNote}${actions}</article>`;
 }
 
 function render(): void {
@@ -163,23 +186,29 @@ function render(): void {
 
   const up = $('upcoming');
   if (up) {
-    up.innerHTML = data.upcoming.length
+    const dueCents = data.upcoming.filter((b) => b.paymentStatus !== 'PAID').reduce((sum, b) => sum + b.grandTotalCents, 0);
+    const stats = `<div class="dash-stats">
+      <div class="dash-stat"><b>${data.upcoming.length}</b><span>${esc(t('account.upcoming'))}</span></div>
+      <div class="dash-stat"><b>${formatMoney(dueCents, locale)}</b><span>${esc(t('account.balance'))}</span></div>
+      <div class="dash-stat"><b>${data.plans.filter((p) => p.status === 'ACTIVE').length}</b><span>${esc(t('account.plansShort'))}</span></div>
+    </div>`;
+    up.innerHTML = stats + (data.upcoming.length
       ? data.upcoming.map((b, i) => bookingCard(b, i === 0)).join('')
-      : `<div class="empty"><div class="ic">🧼</div>
+      : `<div class="empty">
           <div class="t">${esc(t('account.emptyTitle'))}</div>
           <div class="s">${esc(t('account.emptyBody'))}</div>
-          <a class="btn btn-primary" href="/login?returnTo=%2Faccount">
-            Sign in
-          </a>
-        </div>`;
+          <a class="btn btn-primary" href="/#book">${esc(t('account.bookNew'))}</a>
+        </div>`);
+    if (selectedBookingId) {
+      requestAnimationFrame(() => document.querySelector('.card.selected')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    }
   }
 
   const past = $('past');
   if (past) {
     past.innerHTML = data.past.length
       ? data.past.map((b) => bookingCard(b)).join('')
-      : `<div class="empty"><div class="ic">📋</div>
-          <div class="t">${esc(t('account.noPast'))}</div></div>`;
+      : `<div class="empty"><div class="t">${esc(t('account.noPast'))}</div></div>`;
   }
 
   // Upcoming plan dates load after the panel paints, so the tab never waits.
@@ -376,6 +405,20 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === pane));
   },
   'close-sheet': () => closeSheet(),
+  'download-ics': (el) => {
+    const b = [...(data?.upcoming ?? []), ...(data?.past ?? [])].find((x) => x.id === el.dataset.id);
+    if (!b) return;
+    const booking: Booking = {
+      id: b.id, bookingNumber: b.bookingNumber, startAt: b.startAt, endAt: b.endAt,
+      status: b.status, grandTotalCents: b.grandTotalCents, paymentStatus: b.paymentStatus,
+      paymentPolicy: '', crewSize: b.requiredStaffCount, serviceDetails: null,
+    };
+    const blob = new Blob([buildIcs(booking, `R2NETTE — ${locale === 'fr' ? b.serviceNameFr : b.serviceName}`, b.addressSummary)], { type: 'text/calendar' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `${b.bookingNumber}.ics`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   reschedule: (el) => void openReschedule(el.dataset.id!),
   'resch-day': (el) => {
     rescheduleDay = el.dataset.day!;
@@ -495,7 +538,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 };
 
 function applyLocale(): void {
-  document.documentElement.lang = locale === 'fr' ? 'fr-CA' : 'en-CA';
+  document.documentElement.lang = locale === 'fr' ? 'fr-CA' : locale === 'es' ? 'es' : 'en-CA';
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((el) => {
     const v = t(el.dataset.t!);
     if (v !== el.dataset.t) el.textContent = v;

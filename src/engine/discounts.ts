@@ -11,13 +11,13 @@ import {
 /**
  * Discount resolution.
  *
- * Policy: BEST_SINGLE_DISCOUNT. Discounts do not stack. When several are
- * eligible we compute each one's real dollar value against its eligible base
- * and apply only the largest. Losing candidates are recorded on the quote so
- * the decision is auditable, and a limited promotion is NEVER marked used
- * unless it actually won.
+ * Policy (Matt 2026-12-19): the recurring-frequency discount ALWAYS applies
+ * visibly — Monthly is 10% cheaper than One time. There is NO $15 / 15%
+ * signup discount on the cleaning. The only first-service offer is a $12
+ * credit toward cleaning products ($13.80 with GST/QST), resolved
+ * separately by resolveProductsCredit() against the products line.
  *
- * Discounts apply to the base cleaning service line only — never to products,
+ * Service discounts apply to the base cleaning line only — never to
  * transportation, mileage, add-ons or tax.
  */
 
@@ -41,14 +41,20 @@ export interface DiscountResolution {
   /** True when the winner is a promotion whose eligibility could not be verified. */
   provisional: boolean;
   appliedPromotion: Promotion | null;
+  appliedCandidates: DiscountCandidate[];
+  promotionDiscountCents: Cents;
 }
 
 function promotionEligible(
   promo: Promotion,
   service: ServiceOption,
   eligibility: CustomerEligibility,
+  couponCode?: string | null,
 ): { eligible: boolean; reason: string } {
   if (!promo.active) return { eligible: false, reason: 'promotion is inactive' };
+  if (promo.requiresCode && couponCode?.trim().toUpperCase() !== promo.code) {
+    return { eligible: false, reason: 'promotion code not presented' };
+  }
   if (promo.ownerReviewRequired) return { eligible: false, reason: 'awaiting owner review' };
 
   if (promo.eligibleCategoryIds && !promo.eligibleCategoryIds.includes(service.categoryId)) {
@@ -132,37 +138,89 @@ export function resolveDiscount(params: {
       });
       continue;
     }
-    const { eligible, reason } = promotionEligible(promo, service, eligibility);
+    const { eligible, reason } = promotionEligible(promo, service, eligibility, params.couponCode);
     candidates.push({
       source: promo.code,
       label: promo.name.en,
       type: promo.type,
       rate: promo.rate,
-      amountCents: promotionValue(promo, baseServiceCents),
-      eligible,
+      amountCents: promo.appliesToProducts ? 0 : promotionValue(promo, baseServiceCents),
+      eligible: promo.appliesToProducts ? false : eligible,
       applied: false,
-      reason,
+      reason: promo.appliesToProducts
+        ? 'cleaning-products credit — applies to the products line, never the service'
+        : reason,
     });
   }
 
-  // 3. BEST_SINGLE_DISCOUNT — largest customer saving wins.
-  const eligibleCandidates = candidates.filter((c) => c.eligible && c.amountCents > 0);
-  let winner: DiscountCandidate | null = null;
-  for (const candidate of eligibleCandidates) {
-    if (!winner || candidate.amountCents > winner.amountCents) winner = candidate;
+  // 3. Frequency discount always applies; best promotion stacks on top.
+  const frequencyCandidate = candidates.find((c) => c.source.endsWith('_FREQUENCY') && c.eligible && c.amountCents > 0) ?? null;
+  let promotionWinner: DiscountCandidate | null = null;
+  for (const candidate of candidates) {
+    if (candidate.source.endsWith('_FREQUENCY') || !candidate.eligible || candidate.amountCents <= 0) continue;
+    if (!promotionWinner || candidate.amountCents > promotionWinner.amountCents) promotionWinner = candidate;
   }
-  if (winner) winner.applied = true;
-
+  const applied = [frequencyCandidate, promotionWinner].filter((c): c is DiscountCandidate => c !== null);
+  for (const candidate of applied) candidate.applied = true;
+  const discountCents = Math.min(baseServiceCents, applied.reduce((sum, c) => sum + c.amountCents, 0));
+  const winner: DiscountCandidate | null = applied.length === 0 ? null : applied.length === 1 ? applied[0]! : {
+    source: applied.map((c) => c.source).join('+'),
+    label: applied.map((c) => c.label).join(' + '),
+    type: PromotionType.PERCENT,
+    rate: frequencyCandidate?.rate ?? null,
+    amountCents: discountCents,
+    eligible: true,
+    applied: true,
+    reason: 'frequency discount plus best service promotion',
+  };
   const appliedPromotion =
-    winner === null ? null : (promotions.find((p) => p.code === winner!.source) ?? null);
+    promotionWinner === null ? null : (promotions.find((p) => p.code === promotionWinner!.source) ?? null);
 
   return {
     candidates,
     winner,
-    discountCents: winner?.amountCents ?? 0,
+    discountCents,
     provisional: appliedPromotion !== null && eligibility.customerId === null,
     appliedPromotion,
+    appliedCandidates: applied,
+    promotionDiscountCents: promotionWinner?.amountCents ?? 0,
   };
+}
+
+
+export interface ProductsCreditResolution {
+  promotion: Promotion | null;
+  /** Credit against the products line, pre-tax cents. */
+  amountCents: Cents;
+  provisional: boolean;
+}
+
+/**
+ * First-service cleaning-products credit (Matt 2026-12-19 06:23): $12 toward
+ * the products line when R2NETTE supplies the products on the first service.
+ * $12 + GST/QST is a $13.80 value in the total. No credit (and no
+ * redemption) when the client supplies their own products.
+ */
+export function resolveProductsCredit(params: {
+  service: ServiceOption;
+  promotions: Promotion[];
+  eligibility: CustomerEligibility;
+  productChargeCents: Cents;
+  couponCode?: string | null;
+}): ProductsCreditResolution {
+  const none: ProductsCreditResolution = { promotion: null, amountCents: 0, provisional: false };
+  if (params.productChargeCents <= 0) return none;
+  for (const promo of params.promotions) {
+    if (!promo.appliesToProducts) continue;
+    const { eligible } = promotionEligible(promo, params.service, params.eligibility, params.couponCode);
+    if (!eligible) continue;
+    return {
+      promotion: promo,
+      amountCents: Math.min(promo.amountCents ?? 0, params.productChargeCents),
+      provisional: params.eligibility.customerId === null,
+    };
+  }
+  return none;
 }
 
 /**

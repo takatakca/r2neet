@@ -7,7 +7,7 @@ import { PromotionClaimService, NEW_CUSTOMER_FAMILY } from '../promotions/claims
 /**
  * Quote revalidation.
  *
- * A guest quote applies the welcome offer provisionally. Once OTP identifies
+ * A guest quote applies the first-service $12 products credit provisionally. Once OTP identifies
  * the customer we have to check for real — and if the offer is gone, the
  * price goes UP. Silently charging the higher amount would be charging
  * someone a number they never agreed to.
@@ -45,10 +45,8 @@ export class QuoteRevalidator {
   /**
    * Check a quote against the verified customer's real eligibility.
    *
-   * Returns VALID when nothing changed — the overwhelmingly common case, and
-   * notably the case where a frequency discount already beat the welcome
-   * offer, since a losing candidate was never claimed and losing it changes
-   * nothing.
+   * Returns VALID when nothing changed. A consumed products credit reprices
+   * by $12 + tax = $13.80 on any frequency.
    */
   async revalidate(quoteId: string, customerId: string): Promise<RevalidationResult> {
     const quote = await this.prisma.quote.findUnique({ where: { id: quoteId } });
@@ -58,8 +56,14 @@ export class QuoteRevalidator {
     if (!service) throw new Error('SERVICE_NOT_FOUND');
 
     const expired = quote.expiresAt <= this.now();
+    const snapshotPromotion = (
+      quote.priceSnapshot as {
+        snapshot?: { promotionApplied?: { code?: string } | null };
+      } | null
+    )?.snapshot?.promotionApplied;
     const usedProvisionalOffer =
-      quote.winningDiscountSource?.startsWith('NEW_CUSTOMER') ||
+      snapshotPromotion?.code === 'BIENVENUE12' ||
+      quote.winningDiscountSource?.includes('NEW_CUSTOMER') ||
       quote.warningCodes.includes('NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED');
 
     // Cheap exit: nothing to re-check.
@@ -76,6 +80,8 @@ export class QuoteRevalidator {
       productSupplyOption?: string | null;
       distanceKm?: number;
       addOns?: { id: string; quantity: number }[];
+      promotionCode?: string | null;
+      extraCleaner?: boolean;
     };
 
     const fresh = createQuote({
@@ -83,7 +89,9 @@ export class QuoteRevalidator {
       frequency: quote.frequency as CleaningFrequency,
       productSupplyOption: (snap.productSupplyOption ?? undefined) as ProductSupplyType | undefined,
       addOns: snap.addOns ?? [],
+      extraCleaner: snap.extraCleaner === true,
       transport: { distanceKm: snap.distanceKm ?? 0 },
+      promotionCode: snap.promotionCode ?? null,
       eligibility: {
         customerId,
         familyRedemptions: redemptions,

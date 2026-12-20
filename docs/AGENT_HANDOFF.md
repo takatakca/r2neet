@@ -1,5 +1,96 @@
 # R2NETTE — Agent handoff
 
+## 20 décembre 2026 — Codex / TAKATAK — Relève #79
+
+- `main 47f4939b` ne reprend pas la validation de découverte de #79. La branche intègre cette base et conserve les deux journaux d’origine ainsi que les contrôles d’émetteur et de même origine.
+- La recette locale reproduit l’acceptation d’un issuer HTTP loopback sous `NODE_ENV=production` dans l’ancien code de #79. Le correctif refuse cette configuration avant toute requête au hub. HTTPS en production et HTTP loopback en développement réussissent avec des réponses simulées.
+- À 17 h 43 UTC, la découverte publique Supabase de l’émetteur documenté répond 200 JSON, avec l’issuer exact et les trois endpoints HTTPS de même origine. Le JWKS Supabase et le JWKS MIMT public répondent 200. L’accès à la configuration du client R2NETTE, les URI de retour réellement enregistrées, les clés actives du runtime et le parcours connecté restent à vérifier séparément.
+- Périmètre de cette passe limité à la branche #79. CI du nouveau commit à relever après envoi. Aucune modification de la configuration Auth, connexion, échange de jeton réel, courriel, SMS ou livraison en production.
+
+## 2026-12-12 — Claude (Anthropic): PR #75, booking readiness, sync go/no-go
+
+**PR and CI.** [PR #75](https://github.com/takatakca/r2neet/pull/75) (`claude/hopeful-clarke-xvwac3`) is open against `main` `6754a73`. CI [48911226350](https://github.com/takatakca/r2neet/actions/runs/48911226350) on merge commit `db9c7c3` passed all five jobs (typecheck and build, tests, safety invariants, container, CI). Local full suite on the merged tree with PostgreSQL 16: 45 files, 972 tests, 0 skipped. The earlier « 370 skipped » was only a missing `TEST_DATABASE_URL`/`PRISMA_DATABASE_URL`; CI always sets them.
+
+**Booking routing error (`ROUTES_NO_ROUTE`).** Root cause is in the start point, not the customer address: a positive `BUSINESS_ORIGIN_LNG` puts the origin in the wrong hemisphere and the Routes API finds no route to any address. #72 normalised the sign; this PR also untangles swapped latitude/longitude fields. Not verified live: production was not probed from this session.
+
+**Empty availability.** The slot engine is correct; it returns nothing when no active cleaner has weekly hours (or fewer than the crew size). New admin cutover rows « Dispatch origin (travel distance) » and « Online booking: open times » run the same engine over the next 30 days and name the blocker (no cleaners, no weekly hours, crew too small, window full, origin missing or outside Greater Montréal). Code: `src/scheduling/booking-readiness.ts`, tests in `tests/booking-readiness.test.ts` and `tests/staff-auth.test.ts`. The fix itself is data: cleaners and their hours in `/admin#roster`.
+
+**TAKATAK data sync, prepared not enabled.** `npm run sync:takatak-preflight` (and the cutover row « TAKATAK data sync: safe to enable ») checks receiver URL, client id, secret strength, backfill coverage, legacy email-proof rows and dead events. Read-only, prints no secret, exit 0 only when every blocking check passes. `TAKATAK_R2NETTE_SYNC_ENABLED` is still `false`. Tests: `tests/takatak-sync-preflight.test.ts`.
+
+**TAKATAK-owned, not blocked on this session** (owner order of 2026-12-12): (1) the live Google sign-in test, (2) switching the data sync on after the preflight passes and the receiver checks of `docs/TAKATAK_INTEGRATION.md` are done, (3) the merge decision for #75. Nothing else waits on them.
+
+**Next.** After merge and Deploy, open `/admin#cutover` in production and read the two booking rows; add cleaners with weekly hours if « open times » is not READY; set `BUSINESS_ORIGIN_LAT=45.5`-ish and `BUSINESS_ORIGIN_LNG=-73.6`-ish if the origin row is not READY.
+
+## 2026-12-12 — Claude (cloud session jolly-pascal): live check after PR #69
+
+Read-only on r2nette.ca (main `6754a73`, Deploy 47590771587 success): health and readiness OK; the Facebook webhook
+answers **503 INTEGRATION_NOT_CONFIGURED** (route live, waiting for the four `FACEBOOK_*` secrets); Stripe
+`configured:false` (no live keys); quotes show GST + QST before confirming; /privacy#facebook is live.
+Remaining, owner only: Stripe live keys + webhook secret; Facebook secrets and Meta steps in `docs/FACEBOOK_PAGE.md`;
+then a real Messenger message and a real paid booking to accept the flow end to end.
+
+## 2026-12-13 — GPT-6 (ChatGPT): production 503 recovery runbook
+
+Latest repository evidence is PR [#76](https://github.com/takatakca/r2neet/pull/76), updated 2026-12-14 03:06 UTC (2026-12-13 22:06 Toronto): read-only report says `r2nette.ca` and `www` return Coolify fallback HTTP 503 on `/`, `/healthz`, `/readyz` and API routes; `takatak.ca` also returned 503 on the same server while `mimt.ca` returned 200. The report records A `31.220.96.134`. This does not prove the root cause. Candidate causes include maintenance mode, stopped/unhealthy container, domain/port/health-check mismatch, proxy/network routing, or DNS divergence.
+
+Added [`docs/PRODUCTION_503_RECOVERY.md`](PRODUCTION_503_RECOVERY.md) on branch `codex/r2nette-production-503-recovery-20261213`: read-only external classification; owner-only Coolify inspection; R2NETTE-only corrective branches; explicit no-global-prune/no-volume/no-other-tenant guardrails; two-pass recovery acceptance matrix; separate booking/payment/Meta/sync blockers. This is an operator runbook, not proof of recovery. No DNS, secrets, app settings, database, production resource, payment, booking, customer record or external message was changed. No merge or deployment performed.
+
+Last recorded known-good production release remains `6754a73b4c16798edacd918976735c7fa674b9b4`, Deploy/Roll run `47590771587`; PR #75 is still open with booking-readiness and dormant TAKATAK sync preflight changes, and PR #76 is notes-only. Do not merge either PR as a speculative fix for the current proxy 503. The public page content was retrievable from the web index, but direct health endpoints could not be verified by the web reader; this is not a live health certification.
+
+**Next owner action:** inspect the R2NETTE Coolify resource and classify maintenance/container/domain/port/proxy state using the runbook. Apply only a confirmed R2NETTE-scoped correction with explicit owner approval, then capture two independent successful external checks for `/`, `/healthz`, `/readyz`, and `/api/v1/health`, plus the exact served SHA. Continue booking-capacity work in issue #73 only after the site is healthy.
+
+## 2026-12-16 — Claude (Opus 5.5) — Relance finalisation : SHA servi prouvé, #80 remise à jour, pop-up d'inscription (session « R2NETTE finalisation », relance 08:01 HNE)
+
+**Verrou vérifié avant toute écriture : aucun.** Relus : WORKLOG de main et des PR ouvertes #75, #76, #78, #79, #80 ; notes Drive « Rapide 2 Nette » (dont la note Taktak du 14 déc. sur #81 et #73) ; passes KLEAN du 15 et du 16 déc. (surveillance de file seulement, aucune revendication R2NETTE). La PR #81 (Taktak) a été fusionnée le 15 déc. à 20:12 UTC et déployée (Deploy 49636956550).
+
+**Production — vérifié le 16 déc. à 13:02 UTC** : `/` 200, `/healthz` alive, `/readyz` ready, `/api/v1/health` ok ; `www` et `http://` → 301 vers l'apex ; DNS inchangé (A `31.220.96.134`, TXT = SPF seulement) ; paiement `configured:false` / `PAY_LATER` et webhook Facebook 503 inchangés.
+
+**SHA servi = main `f553bec8` (prouvé)**
+- Image `ghcr.io/takatakca/r2neet:f553bec8…` : étiquette `org.opencontainers.image.revision` et `R2NETTE_GIT_SHA` = `f553bec8…`, créée 2026-12-15T20:14:55Z.
+- Horodatages des fichiers `dist/` de l'image = en-têtes `Last-Modified` servis en direct (5/5 : `index.html`, `privacy.html` et 3 ressources, 20:14:47–48 GMT) ; `index.html` identique (md5 `f33e09d683f3`).
+- `src/` de l'image = git `f553bec8` pour les 2 fichiers de #81 (différents de `6754a73`).
+- Journal du Deploy 49636956550 : « Deploy verified for commit f553bec8… », `/healthz ok`, `/readyz ok`.
+- Méthode reproductible : jeton anonyme GHCR → manifeste amd64 → couche « COPY /app/dist » → mtime des fichiers comparé aux en-têtes `Last-Modified`.
+
+**PR #80** : redevenue fusionnable (main fusionnée dans sa branche, conflit WORKLOG résolu en gardant les deux lignes). Toujours non fusionnée ; le contact du responsable reste à choisir par Matt.
+
+**PR #82 (cette branche)** — directive « pop-up d'inscription avec le rabais nouveau client » :
+- `web/src/lib/welcome-offer.ts` : montants lus dans `GET /api/v1/promotions/public` (aujourd'hui 20 $ grand ménage, 15 $ ménage de base) ; accueil seulement, visiteur non connecté, après la réponse au bandeau de témoins, jamais par-dessus un autre dialogue ; fermer ou suivre le bouton = pause de 30 jours ; « Créer mon compte » → `/signup?returnTo=/#book`.
+- Montant de la carte d'offre du héros au format de la langue (« 20 $ » en français).
+- Tests `tests/welcome-offer.test.ts` (13) ; contrôle navigateur local (Chrome sans tête, API de production en lecture seule) : FR mobile, EN bureau, `/#book`, réservation déjà ouverte.
+
+**Constat (existant, non modifié)** : sur `/#book`, la réservation s'ouvre en modal et rend le bandeau de témoins inaccessible tant qu'elle est ouverte.
+
+**Restant**
+1. Matt : fusionner #80 (choisir le contact du responsable) et #82 ; chaque fusion déclenche un Deploy.
+2. Espagnol (ES) : en cours dans cette branche.
+3. Propriétaire : #73 employés et heures réels dans /admin ; #74 clés Stripe live ; secrets Meta ; sauvegardes hors site et alertes ; Merchant Center ou Search Console (création de compte, puis TXT MochaHost).
+
+## 2026-12-14 — Claude (Opus 5.5) — Delta-check à frais + Loi 25 (session « R2NETTE finalisation », relance 15:08 HNE)
+
+**Verrou vérifié avant toute écriture : aucun.** Relus : WORKLOG de main et des têtes des PR #75, #76, #78, #79 ; notes Drive « MAIN › Rapide 2 Nette » (fiche maître, « 6. Site web, hébergement & serveur », « 3. Google ») ; fichier maître de coordination ; journal en direct ; fichier hébergement (dernière entrée : audit « SERVER HOSTING » 15:05 HNE, hors R2NETTE) ; inventaire BIZDEV 09:05 HNE (lecture seule, marques de restaurants). La PR #79 (ChatGPT, OIDC) n'est pas touchée.
+
+**Production revenue — vérifié en 2 passes (14:02:23 UTC et 20:09:01 UTC)**
+- `https://r2nette.ca/` 200 (87 372 o, « Book a cleaning — R2NETTE Montréal ») ; `/healthz` 200 `alive` ; `/readyz` 200 `ready` ; `/api/v1/health` 200 `{"ok":true}` ; `www` et `http://` → 301 vers `https://r2nette.ca/` ; `/privacy` 200.
+- **Build servi = main `6754a73`** : `npm ci && vite build` local sur `6754a73` → `dist/index.html` identique octet pour octet à l'accueil servi (md5 `f33e09d683f3`, 87 372 o) et 7/7 ressources référencées identiques (`index-BlGeLa3Z.js`, `index-CALL5mDf.js`, `api-BQ1LDqKf.js`, `checkout-MmlOfh6R.js`, `consent-DDnM233J.js`, `consent-C91BZifS.css`, `modulepreload-polyfill-B5Qt9EMX.js`). `last-modified` 2026-12-06 01:00:58 GMT = Deploy 47590771587.
+- Le service est revenu entre 13:50 et 13:58 UTC (relevé indépendant du fil BIZDEV). `uptimeSec` montre deux démarrages du processus, ≈ 13:55 UTC puis ≈ 15:29 UTC, même image. Qui a agi et pourquoi : non consigné dans les notes lues — à écrire par l'opérateur.
+- DNS inchangé : A `31.220.96.134` (vps1), `www` CNAME apex, NS `mysecurecloudhost`, SOA `2026111201`. Certificat Let's Encrypt (YR2), échéance 2027-03-06.
+- Inchangés : `/api/v1/payment-config` `configured:false` / `PAY_LATER` (Stripe live = propriétaire, #74) ; `/api/v1/facebook/webhook` 503 `INTEGRATION_NOT_CONFIGURED` (secrets Meta = propriétaire).
+- Réservation (#73) : `GET /api/v1/availability` = 0 créneau sur 14 jours (14 au 27 déc.) pour `svc_basic_1x3` et `svc_deep_1x3` ; disponibilités du personnel à configurer dans /admin (propriétaire).
+
+**CI** : main `6754a73` — CI 47590633837 réussie, Deploy 47590771587 réussi, Restore drill 47918495005 réussi (7 déc.). PR #79 tête `63f08fa9` : CI 49289115721 réussie. Aucun run en échec ; aucun run entre 14:00 et 20:10 UTC.
+
+**TXT Merchant Center** : TXT de `r2nette.ca` = SPF seulement ; aucun `google-site-verification` ; aucune balise meta de vérification sur l'accueil. Aucune valeur TXT ni compte Merchant Center ou Search Console R2NETTE n'est consigné (dossier Drive « 3. Google » : rien) → rien qu'un agent puisse poser. Si Matt veut Merchant Center ou Search Console pour R2NETTE : création ou revendication du compte, puis TXT dans la zone MochaHost (gestes propriétaire).
+
+**Corrigé dans cette branche (non servi avant fusion + Deploy)** : `web/public/privacy.html` nomme le responsable de la protection des renseignements personnels (Loi 25) : Pierre Lévesque, en français et en anglais, joignable par l'adresse confidentialité déjà publiée `r2nette.ca@gmail.com` ; date de mise à jour 2026-12-14.
+
+**Restant exact**
+1. Fusion de cette PR par Matt (la fusion déclenche le Deploy d'une image identique hormis la politique). Choisir l'adresse du responsable : `r2nette.ca@gmail.com` (mise) ou `support@takatak.ca` (utilisée par les gabarits de marques). Aucun téléphone ajouté : le numéro public est en vérification (#77).
+2. Langue ES absente (directive FR/EN/ES) : chantier dédié — `web/src/i18n/index.ts` (≈ 390 clés), 28 branches `locale === 'fr'`, schémas serveur `z.enum(['en','fr'])` (`src/api/app.ts`, `email-first.ts`, `takatak-signin.ts`, `commercial.ts`), gabarits courriel/SMS `src/notifications/notification-service.ts`, pages statiques privacy/terms/commercial. Ajouter `es` côté client seul ferait échouer l'inscription (400).
+3. Pop-up d'inscription avec rabais nouveau client : absente. L'offre existe en carte d'accueil (`promoCard`, montant tiré du moteur de promotions, jamais saisi) → décision UX de Matt.
+4. Inchangés : #73 créneaux, #74 Stripe live, Meta, sauvegardes hors site et alertes, synchro TAKATAK (propriétaire ou fournisseurs).
+5. PR #75, #76, #78 et #79 attendent Matt ; #76 et #78 décrivent une panne aujourd'hui résolue.
+
 ## 2026-12-14 — GPT-6 (ChatGPT) — TAKATAK Auth continuation
 
 - **Current production verdict: NO-GO.** Fresh read-only public GETs at 07:11 EST: r2nette.ca, www.r2nette.ca, /healthz, /readyz, /api/v1/health returned HTTP 503. TAKATAK V1 public health/live/ready/version and MIMT JWKS endpoints returned HTTP 503. The legacy backend returned liveness ok, readiness ready, and served SHA 8e3614626d847e720c0c62a0ae9291486c0f844c, 43 commits behind backend main 02bb7debd52a7983688f2b7b125d50827a2f2f83.

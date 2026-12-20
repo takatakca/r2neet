@@ -21,6 +21,10 @@ import {
   type Booking,
 } from '../web/src/lib/api.js';
 import { api, ApiError } from '../web/src/lib/api.js';
+import { extraEmployeeOffer } from '../web/src/lib/extra-employee.js';
+import { familySwitchTarget, shouldCloseOpenFamily } from '../web/src/lib/family-switch.js';
+import { isRetryableQuoteError, QUOTE_RETRY_DELAYS_MS } from '../web/src/lib/quote-retry.js';
+
 
 /** Minimal localStorage for the node test environment. */
 function installStorage() {
@@ -572,7 +576,7 @@ describe('landing page discovery metadata', () => {
     expect(match).not.toBeNull();
     const structuredData = JSON.parse(match![1]!) as Record<string, unknown>;
     expect(structuredData['@type']).toBe('CleaningService');
-    expect(structuredData.telephone).toBe('+1-514-825-2825');
+    expect(structuredData.telephone).toBe('+1-514-444-8578');
     expect(structuredData.areaServed).toEqual([
       { '@type': 'City', name: 'Montréal' },
       { '@type': 'City', name: 'Laval' },
@@ -717,4 +721,282 @@ describe('payment error mapping', () => {
   it('maps the reprice code to a review prompt, not an error', () => {
     expect(translate('en', mapPaymentError('QUOTE_REPRICE_REQUIRED'))).toMatch(/updated/i);
   });
+});
+
+describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
+  it('coordinates one price with the chosen service and duration', () => {
+    expect(extraEmployeeOffer('cat_basic', 3)).toEqual({ rateCents: 3500, totalCents: 10500 });
+    expect(extraEmployeeOffer('cat_basic', 4)).toEqual({ rateCents: 3500, totalCents: 14000 });
+    expect(extraEmployeeOffer('cat_deep', 3)).toEqual({ rateCents: 4500, totalCents: 13500 });
+    expect(extraEmployeeOffer('cat_deep', 4)).toEqual({ rateCents: 4500, totalCents: 18000 });
+    expect(extraEmployeeOffer('cat_basic', 2)).toEqual({ rateCents: 3500, totalCents: 7000 });
+    expect(extraEmployeeOffer('cat_other', 3)).toBeNull();
+  });
+
+  it('is a pop-up with checkbox + Accept/Decline, not an inline checkbox', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('askExtraEmployee(service)');
+    expect(main).toContain('extra-accept');
+    expect(main).toContain('extra-decline');
+    expect(main).not.toContain('toggle-extra');
+    expect(main).not.toContain('extraCleanerHtml');
+  });
+
+  it('shows real eco product photos and a clear no-need own-products card', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('/assets/products/eco-products.svg');
+    expect(main).toContain('/assets/products/own-products.svg');
+    expect(main).toContain('kit-noneed');
+    expect(main).not.toContain("? '/assets/hero.jpg'");
+  });
+
+  it('mobile proof 19:43: Decline visible, sticky never stale, dock only in booking', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    // Decline was white-on-white on the white sheet.
+    expect(html).toContain('.sheet .btn-ghost{background:#fff');
+    expect(html).toContain('.extra-pop-actions{display:flex');
+    // Sequence Accept -> duration Decline -> service Decline -> Basic 3 h:
+    // changing service/duration keeps products+address so refreshQuote can
+    // recalculate immediately; settle itself refreshes; no stale total text.
+    const pick = main.slice(main.indexOf("'pick-service'"), main.indexOf("'promo15-submit'"));
+    expect(pick).not.toContain('S.productSupplyOption = null');
+    expect(pick).not.toContain('S.addressSummary = null');
+    expect(main).toContain('void refreshQuote();\n  const resolve = extraPopupResolve;');
+    expect(main).toContain("staleTot.textContent = '—'");
+    // Popup names the exact chosen service.
+    expect(main).toContain("'Basic clean'");
+    expect(main).toContain("'Deep clean'");
+    // Continue dock only while the booking dialog is open; sticky above dock.
+    expect(main).toContain('const dialogOpen =');
+    expect(html).toContain('bottom:calc(var(--privacy-h,0px) + var(--dock-nav-h,0px))');
+    // Canonical reservations number, not the old public number.
+    expect(html).toContain('(514) 444-8578');
+    expect(html).not.toContain('825-2825');
+  });
+
+  it('final proof 23:29: popup per visit, mobile lang, ES, total, step1, guards', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const i18n = readFileSync(new URL('../web/src/i18n/index.ts', import.meta.url), 'utf8');
+    // Closing the $15 pop-up dismisses this visit only; legacy permanent
+    // _done no longer suppresses it on the next visit.
+    expect(main).not.toContain("localStorage.getItem(PROMO15_KEY + '_done')");
+    expect(main).toContain("sessionStorage.setItem(PROMO15_KEY + '_seen', '1')");
+    expect(main).toContain('void video.play()');
+    // Mobile header keeps EN|FR|ES visible.
+    expect(html).not.toContain('.landing-language,\n  .landing-book-button');
+    // ES booking strings + service names.
+    expect(i18n).toContain("'fam.basic': 'Limpieza básica'");
+    expect(i18n).toContain("'service.crew': 'Elija su duración'");
+    expect(main).toContain("'Limpieza profunda'");
+    // Total priced on open with neutral defaults; Book opens step 1.
+    expect(main).toContain("const frequency = S.frequency ?? 'ONE_TIME';");
+    expect(main).toContain("if (S.step !== 'confirmation') S.step = 'service';");
+    // Continue disabled until the step guard passes (Time needs a slot).
+    expect(main).toContain("S.step !== 'details' && guard ? !guard() : false");
+    // Home cards cannot clip: minmax(0,1fr) tracks.
+    expect(html).toContain('.booking-dialog .opts.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}');
+  });
+
+  it('promo15 dialog is hoisted out of the hidden scrim and retries', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('document.body.append(dlg)');
+    expect(main).toContain('setTimeout(maybeShowPromo15, 3000)');
+  });
+
+  it('mobile polish 20:03: scroll-fade pill, day contrast, FR families, exact total', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const consent = readFileSync(new URL('../web/src/lib/consent.css', import.meta.url), 'utf8');
+    // Help pill + cookie tab fade while scrolling, return at rest.
+    expect(main).toContain("classList.add('is-scrolling')");
+    expect(html).toContain('body.is-scrolling .help-fab,body.is-scrolling .privacy-manage{opacity:0');
+    expect(consent).toContain('.privacy-manage{transition:opacity');
+    // Selected day chip: white text on blue.
+    expect(html).toContain('.day[aria-pressed="true"] .w,.day[aria-pressed="true"] .d{color:#fff}');
+    // FR: render() re-renders families/durations so no English labels remain.
+    expect(main).toContain("if (shown.has('service')) renderFamilies();");
+    // Exact total immediately, no rolling intermediate total.
+    expect(main).not.toContain('countMoney');
+    expect(main).toContain('tot.textContent = formatMoney(quote.grandTotalCents, locale)');
+    // Promo15: refusal remembered for the visit only (23:29, see below).
+    expect(main).toContain("sessionStorage.getItem(PROMO15_KEY + '_seen')");
+  });
+  it('compact booking menu 21:44: small menu, 46px completed rows, X close', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    expect(html).toContain('Compact booking menu (Matt 2026-12-18 21:44)');
+    expect(html).toContain('.booking-dialog .step-summary{min-height:46px;height:46px');
+    expect(html).toContain('aria-label="Close / Fermer"');
+    expect(html).toContain('.booking-dialog .booking-summary-mobile{flex-wrap:wrap');
+  });
+  it('one question per screen 21:46: slide, thin progress, back arrow, no stack', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    expect(main).toContain('const shown = new Set<string>([S.step]);');
+    expect(main).toContain("slideDir === 'back' ? 'slide-back' : 'slide-fwd'");
+    expect(html).toContain('@keyframes slideFwd');
+    expect(html).toContain('id="headerBack" data-action="back"');
+    expect(html).toContain('.booking-dialog .phase{flex:1 1 0;height:4px');
+  });
+  it('coupon 06:23: first-service products supplied $12 credit = $13.80 with tax, FR/EN/ES, no $15/$20', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    expect(html).toContain('/assets/video/promo12-en.mp4');
+    expect(html).toContain('autoplay muted playsinline');
+    expect(main).toContain("fr: '/assets/video/promo12-fr.mp4'");
+    expect(main).toContain("es: '/assets/video/promo12-es.mp4'");
+    expect(html).toContain('data-action="promo15-sound"');
+    expect(html).toContain('data-lang="es"');
+    expect(html).toContain('$12 off your first service, applicable to cleaning products.');
+    expect(main).toContain('12 $ de rabais sur votre premier service, applicable sur les produits ménagers.');
+    expect(html).not.toContain('$13.80 value');
+    expect(main).toContain('12 $ de descuento en su primera limpieza, aplicable a los productos de limpieza.');
+    expect(main).not.toContain('BIENVENUE15');
+    expect(html).not.toContain('$15 off');
+    expect(html).not.toContain('Up to $20');
+  });
+  it('coupon 21:51: FR/EN/ES video versions, phone line, ES menu', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const i18n = readFileSync(new URL('../web/src/i18n/index.ts', import.meta.url), 'utf8');
+    expect(main).not.toContain("Pour plus d'informations, contactez-nous par téléphone");
+    expect(html).toContain('tel:+15144448578');
+    expect(i18n).toContain("export type Locale = 'en' | 'fr' | 'es';");
+    expect(i18n).toContain("'service.title': '¿Qué tipo de limpieza?'");
+  });
+
+  it('Matt 2026-12-19: speaking videos, no 2h, one-screen property, dashboard', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const accountHtml = readFileSync(new URL('../web/account.html', import.meta.url), 'utf8');
+    const account = readFileSync(new URL('../web/src/lib/account.ts', import.meta.url), 'utf8');
+    expect(main).toContain("fr: '/assets/video/promo12-fr.mp4'");
+    expect(main).toContain("en: '/assets/video/promo12-en.mp4'");
+    expect(main).toContain("es: '/assets/video/promo12-es.mp4'");
+    expect(main).toContain("'promo15-sound'");
+    expect(main).toContain("(x.appointmentDurationMinutes ?? 0) >= 180");
+    expect(main).toContain("S.serviceOptionId = 'svc_basic_1x3'");
+    expect(html).toContain('.step[data-step="property"] .property-grid .opt{min-height:72px');
+    expect(html).toContain('.step[data-step="property"] .rental-question');
+    expect(main).toContain('confirm-logo');
+    expect(main).toContain('/account?booking=');
+    expect(accountHtml).toContain('data-pane="calendar"');
+    expect(accountHtml).toContain('r2nette-logo-white.svg');
+    expect(account).toContain('jobTimeline');
+    expect(account).toContain('selectedBookingId');
+    expect(account).toContain('dash-stats');
+  });
+
+  it('browser proof 22:58: boot cannot die on dialogOpen, web is typechecked', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const tsconfig = readFileSync(new URL('../tsconfig.json', import.meta.url), 'utf8');
+    // Root cause: dialogOpen was declared inside if(nav){} and read outside
+    // it — ReferenceError killed boot before catalogue/promo rendered.
+    const decl = main.indexOf('const dialogOpen =');
+    const use = main.indexOf('void dialogOpen;');
+    expect(decl).toBeGreaterThan(-1);
+    expect(use).toBeGreaterThan(decl);
+    expect(main).not.toContain('if (nav && dialogOpen)');
+    // The web bundle is part of typecheck from now on.
+    expect(tsconfig).toContain('web/src/**/*.ts');
+    // Thin progress: min-height must not override the 4px bar.
+    expect(html).toContain('.booking-dialog .phase{min-height:0!important;height:4px');
+    // One Continue, footer visible, breakdown readable, pills hidden in dialog.
+    expect(html).toContain('.booking-dialog #nav{display:none!important}');
+    expect(html).toContain('.booking-dialog .sticky .dt{color:#0B6FC4');
+    expect(html).toContain('body:has(dialog[open]) .help-fab');
+    expect(main).toContain("sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;");
+    // Canonical number everywhere, ES in header, address confirmed on slots.
+    expect(html).not.toContain('825 2825');
+    expect(html).toContain('aria-label="Call R2NETTE at 514 444 8578"');
+    expect(html).toContain('data-locale="es"');
+    expect(html).toContain('id="slotAddress"');
+    // Incoherent draft resets to step 1; promo independent of catalogue.
+    expect(main).toContain('Object.assign(S, { ...emptyDraft })');
+    expect(main.indexOf('setTimeout(maybeShowPromo15, 2500)')).toBeLessThan(main.indexOf('await api.health()'));
+  });
+
+  it('live proof 2026-12-19 06:59: hero format, ES how, reprice, size/slot Continue flow', () => {
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    // (1) hero value formats per language + taxes-included wording.
+    expect(formatMoney(1380, 'en')).toContain('13.80');
+    expect(formatMoney(1380, 'fr')).toContain('13,80');
+    expect(main).toContain('function renderPromoValue()');
+    expect(translate('en', 'hero.offerSuffix')).toContain('taxes included');
+    expect(translate('fr', 'hero.offerSuffix')).toContain('taxes incluses');
+    expect(translate('es', 'hero.offerSuffix')).toContain('impuestos incluidos');
+    // (2) ES how-it-works is translated, not English fallback.
+    expect(translate('es', 'how.title')).toBe('Una limpieza profesional en tres pasos simples.');
+    expect(translate('es', 'how.step1Title')).not.toBe(translate('en', 'how.step1Title'));
+    // (3) Basic<->Deep switch keeps same duration and reprices at once.
+    const fam = main.slice(main.indexOf("'pick-family'"), main.indexOf("'pick-service'"));
+    expect(fam).toContain('familySwitchTarget(services, svc(), id)');
+    expect(fam).toContain('await refreshQuote()');
+    // (4) Studio label never wraps letter-by-letter.
+    expect(html).toContain('.property-size-grid .opt-t{overflow-wrap:normal;word-break:normal;white-space:nowrap}');
+    // (5) property Continue needs a size; size tap does not auto-advance.
+    expect(main).toContain("!['apartment', 'condo'].includes(S.propertyType) || !!S.propertySize");
+    const size = main.slice(main.indexOf("'pick-size'"), main.indexOf("'pick-product'"));
+    expect(size).not.toContain('advanceFrom');
+    // (6) time tap selects only; hold/login happen on Continue (goNext).
+    const slot = main.slice(main.indexOf("'pick-slot'"), main.indexOf("'back-to-slots'"));
+    expect(slot).not.toContain('createHold');
+    expect(slot).not.toContain('location.assign');
+    expect(main).toContain('slots: () => !!S.slotStartAt');
+  });
+
+  it('live re-proof 2026-12-19 07:30: Deep tap reprices without duration tap', () => {
+    // Catalogue shape: Basic 3h $110 / Deep 3h $115 (4h $260 both).
+    const options = [
+      { id: 'svc_basic_1x3', categoryId: 'cat_basic', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 11000 },
+      { id: 'svc_basic_1x4', categoryId: 'cat_basic', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 26000 },
+      { id: 'svc_deep_1x3', categoryId: 'cat_deep', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 11500 },
+      { id: 'svc_deep_1x4', categoryId: 'cat_deep', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 26000 },
+    ];
+    const basic3 = options[0]!;
+    // Simulate the tap sequence: Basic 3h chosen (total $155.22 live),
+    // Deep card open on a narrow screen, tap Deep — NO duration tap.
+    expect(shouldCloseOpenFamily(true, 'cat_deep', 'cat_deep', basic3)).toBe(false);
+    const target = familySwitchTarget(options, basic3, 'cat_deep');
+    expect(target?.id).toBe('svc_deep_1x3');
+    // Same other lines as live ($25.00): 135.00 -> $155.22 Basic,
+    // 140.00 -> $160.97 Deep with GST 5% + QST 9.975%.
+    const total = (base: number) => Math.round((base + 2500) * 1.14975);
+    expect(total(basic3.basePriceCents)).toBe(15522);
+    expect(total(target!.basePriceCents)).toBe(16097);
+    // Reverse switch and same-family tap behave: back to Basic 3h,
+    // and tapping the open card of the chosen family still closes it.
+    expect(familySwitchTarget(options, target, 'cat_basic')?.id).toBe('svc_basic_1x3');
+    expect(familySwitchTarget(options, basic3, 'cat_basic')).toBeNull();
+    expect(shouldCloseOpenFamily(true, 'cat_basic', 'cat_basic', basic3)).toBe(true);
+    expect(shouldCloseOpenFamily(false, 'cat_deep', 'cat_deep', basic3)).toBe(false);
+    // Wiring: pick-family clears the stale quote and awaits the reprice;
+    // pick-service keeps familyId coherent with the chosen service.
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const fam = main.slice(main.indexOf("'pick-family'"), main.indexOf("'pick-service'"));
+    expect(fam).toContain('shouldCloseOpenFamily(stacked, openId(), id, svc())');
+    expect(fam).toContain('quote = null;');
+    expect(fam).toContain('if (match) await refreshQuote();');
+    expect(main).toContain('S.familyId = service.categoryId;');
+  });
+  it('live FAIL after PR #100: Deep quote transient failure retries, total fills', () => {
+    // Deploy-window 503 / network errors retry; validation 4xx do not.
+    expect(isRetryableQuoteError(new ApiError('API_UNAVAILABLE', 'x', 503))).toBe(true);
+    expect(isRetryableQuoteError(new ApiError('NETWORK', 'x', 0))).toBe(true);
+    expect(isRetryableQuoteError(new TypeError('fetch failed'))).toBe(true);
+    expect(isRetryableQuoteError(new ApiError('VALIDATION', 'x', 400))).toBe(false);
+    expect(isRetryableQuoteError(new ApiError('UNAUTHORIZED', 'x', 401))).toBe(false);
+    expect(QUOTE_RETRY_DELAYS_MS.length).toBeGreaterThanOrEqual(3);
+    // Wiring: refreshQuote loops with backoff, latest seq only, error
+    // surfaces only after retries are exhausted.
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    const rq = main.slice(main.indexOf('async function refreshQuote'), main.indexOf('function renderLedger'));
+    expect(rq).toContain('isRetryableQuoteError(e)');
+    expect(rq).toContain('QUOTE_RETRY_DELAYS_MS[attempt]');
+    expect(rq).toContain('if (seq !== quoteSeq) return;');
+  });
+
 });

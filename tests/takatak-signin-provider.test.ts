@@ -77,10 +77,21 @@ describe('TAKATAK hub: email code', () => {
 });
 
 describe('TAKATAK hub: configuration', () => {
-  it('accepts http only on the local machine, as the Google provider does', () => {
-    expect(new SupabaseTakatakOAuthProvider({ ...env, TAKATAK_SUPABASE_URL: 'http://127.0.0.1:3200' }).configured).toBe(true);
-    expect(new SupabaseTakatakOAuthProvider({ ...env, TAKATAK_SUPABASE_URL: 'http://localhost:3200' }).configured).toBe(true);
-    expect(new SupabaseTakatakOAuthProvider({ ...env, TAKATAK_SUPABASE_URL: 'http://evil.example' }).configured).toBe(false);
+  it('keeps HTTPS in production and accepts HTTP on loopback in development', () => {
+    const development = { ...env, NODE_ENV: 'development' };
+    expect(new SupabaseTakatakOAuthProvider({ ...development, TAKATAK_SUPABASE_URL: 'http://127.0.0.1:3200' }).configured).toBe(true);
+    expect(new SupabaseTakatakOAuthProvider({ ...development, TAKATAK_SUPABASE_URL: 'http://localhost:3200' }).configured).toBe(true);
+    expect(new SupabaseTakatakOAuthProvider({ ...development, TAKATAK_SUPABASE_URL: 'http://auth.example.invalid' }).configured).toBe(false);
+    expect(new SupabaseTakatakOAuthProvider({ ...env, NODE_ENV: 'production' }).configured).toBe(true);
+  });
+
+  it.each(['http://127.0.0.1:3200', 'http://localhost:3200'])('refuses production issuer %s before contacting the hub', async (issuer) => {
+    const { calls, fetcher } = fakeFetch(() => json({}));
+    const provider = new SupabaseTakatakOAuthProvider({ ...env, NODE_ENV: 'production', TAKATAK_SUPABASE_URL: issuer }, fetcher);
+    expect(provider.configured).toBe(false);
+    expect(provider.googleConfigured).toBe(false);
+    await expect(provider.sendEmailCode('marie@example.ca')).rejects.toMatchObject({ code: 'TAKATAK_AUTH_UNAVAILABLE' });
+    expect(calls).toHaveLength(0);
   });
 });
 

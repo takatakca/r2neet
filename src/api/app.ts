@@ -17,7 +17,7 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 
-import { createQuote } from '../engine/quote.js';
+import { createQuote, effectiveStaffCount } from '../engine/quote.js';
 import { GUEST } from '../engine/discounts.js';
 import { SERVICES, ADD_ONS, PRODUCT_OPTIONS } from '../data/catalogue.js';
 import { CleaningFrequency, ProductSupplyType } from '../domain/types.js';
@@ -58,6 +58,7 @@ import {
   amountDueNowCents,
 } from '../payments/payment-service.js';
 import { QuoteRevalidator, REPRICE_COPY } from '../payments/reprice.js';
+import { PromotionClaimService, NEW_CUSTOMER_FAMILY } from '../promotions/claims.js';
 import {
   securityHeaders,
   requireHttps,
@@ -89,6 +90,12 @@ import {
   type StripeProvider,
 } from '../payments/stripe-provider.js';
 import { enqueueCustomerProfile } from '../integrations/takatak-sync.js';
+import {
+  NotificationService,
+  HttpEmailProvider,
+  TwilioSmsProvider,
+  notifyOwnerNewBooking,
+} from '../notifications/notification-service.js';
 
 /**
  * R2NETTE HTTP API (v1).
@@ -112,6 +119,19 @@ const PRIVACY_VERSION = '2026-09-16';
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const GOOGLE_OAUTH_TTL_MS = 60 * 60 * 1000;
 const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+
+/** Service with the crew this booking actually consumes (base 1, +extra = 2). */
+function withEffectiveCrew<T extends { categoryId: string; requiredStaffCount: number; appointmentDurationMinutes: number | null; labourMinutes: number | null }>(
+  service: T,
+  extraCleaner: boolean,
+): T {
+  const staff = effectiveStaffCount(service, extraCleaner);
+  return {
+    ...service,
+    requiredStaffCount: staff,
+    labourMinutes: (service.appointmentDurationMinutes ?? 0) * staff,
+  };
+}
 
 export class ApiError extends Error {
   constructor(
@@ -288,6 +308,12 @@ const quoteSchema = z
       .optional(),
     /** Server resolves distance from this. A distanceKm in the body is ignored. */
     addressId: z.string().optional(),
+    /** Guest address selection: server resolves distance from this place. */
+    placeId: z.string().min(1).max(512).optional(),
+    /** Discount code presented by the customer (e.g. email-signup BIENVENUE12). */
+    promotionCode: z.string().trim().max(64).optional(),
+    /** Optional second employee: Basic +$35/h, Deep +$45/h, max 2 total. */
+    extraCleaner: z.boolean().optional(),
     distanceKm: z.number().min(0).max(500).optional(),
     // Deliberately permissive: clients may send these, and we ignore them.
     // Rejecting outright would break naive clients for no security benefit,
@@ -307,6 +333,7 @@ const bookingSchema = z
     holdId: z.string(),
     quoteId: z.string(),
     addressId: z.string(),
+    paymentChoice: z.enum(['card', 'interac']).optional(),
     serviceDetails: z
       .object({
         propertyType: z.string().trim().min(1).max(80),
@@ -364,6 +391,8 @@ export interface ApiDeps {
    * (FACEBOOK_*); null config = the webhook answers 503 NOT_CONFIGURED.
    */
   facebook?: { config: FacebookConfig | null; graph: FacebookGraph | null; service?: FacebookRequestService };
+  /** Owner booking alerts. Omitted = providers from the environment. */
+  notifications?: NotificationService;
 }
 
 declare global {
@@ -400,6 +429,13 @@ export function createApi(deps: ApiDeps) {
   const bookings = new BookingService(scheduling, quotes, now, () =>
     randomUUID(),
   );
+
+  const notifications =
+    deps.notifications ??
+    new NotificationService(prisma, {
+      EMAIL: new HttpEmailProvider(),
+      SMS: new TwilioSmsProvider(),
+    });
 
   const paymentService = deps.stripe
     ? new PaymentService(prisma, deps.stripe, now)
@@ -1436,7 +1472,7 @@ export function createApi(deps: ApiDeps) {
               serviceOptionId: lastBooking.serviceOptionId,
               serviceName: lastBooking.service.nameEn,
               serviceNameFr: lastBooking.service.nameFr,
-              requiredStaffCount: lastBooking.service.requiredStaffCount,
+              requiredStaffCount: effectiveStaffCount(lastBooking.service, rawServiceDetails?.extraCleaner === true),
               appointmentDurationMinutes:
                 lastBooking.service.appointmentDurationMinutes,
               productSupplyMode: lastBooking.service.productSupplyMode,
@@ -1734,7 +1770,17 @@ export function createApi(deps: ApiDeps) {
             (b) => !(b.kind === 'BOOKING' && b.bookingId === booking.id),
           );
 
-          const check = verifySlotStillOpen(service, newStart, staff, busy, now());
+          // Preserve the employees the client took (1 base, 2 with checkbox);
+          // legacy bookings keep their assigned crew size.
+          const details = booking.serviceDetails as { extraCleaner?: boolean } | null;
+          const crewService = {
+            ...service,
+            requiredStaffCount:
+              booking.staff.length > 0
+                ? booking.staff.length
+                : effectiveStaffCount(service, details?.extraCleaner === true),
+          };
+          const check = verifySlotStillOpen(crewService, newStart, staff, busy, now());
           if (!check.ok) {
             throw new ApiError(409, 'SLOT_UNAVAILABLE', 'That time is no longer free.');
           }
@@ -2040,6 +2086,21 @@ export function createApi(deps: ApiDeps) {
           });
           distanceKm = route.distanceKm;
         }
+      } else if (input.placeId) {
+        // Guest flow: the address was selected without an account, so
+        // nothing was saved. Distance is still derived server-side from
+        // the place, never from anything the browser sends.
+        if (!deps.places) {
+          throw new ApiError(
+            503,
+            'INTEGRATION_NOT_CONFIGURED',
+            'Address lookup is not configured. Add GOOGLE_MAPS_API_KEY.',
+          );
+        }
+        const route = await deps.places.computeRoute(origin, {
+          placeId: input.placeId,
+        });
+        distanceKm = route.distanceKm;
       }
 
       let quote;
@@ -2051,6 +2112,8 @@ export function createApi(deps: ApiDeps) {
             ProductSupplyType | undefined,
           transport: { distanceKm },
           addOns: input.addOns,
+          extraCleaner: input.extraCleaner === true,
+          promotionCode: input.promotionCode ?? null,
           eligibility: GUEST,
         });
       } catch (e) {
@@ -2081,8 +2144,11 @@ export function createApi(deps: ApiDeps) {
           requestSnapshot: {
             productSupplyOption: input.productSupplyOption ?? null,
             addressId: input.addressId ?? null,
+            placeId: input.placeId ?? null,
             distanceKm,
             addOns: input.addOns ?? [],
+            extraCleaner: input.extraCleaner === true,
+            promotionCode: input.promotionCode ?? null,
           } as never,
           firstVisit: (quote.firstVisit ?? null) as never,
           subsequentVisitPreview: (quote.subsequentVisitPricingPreview ??
@@ -2157,7 +2223,7 @@ export function createApi(deps: ApiDeps) {
       let slots;
       try {
         slots = findAvailableSlots({
-          service,
+          service: withEffectiveCrew(service, req.query.extraCleaner === '1'),
           dateKey: date,
           staff,
           busy,
@@ -2231,8 +2297,10 @@ export function createApi(deps: ApiDeps) {
       if (!service)
         throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown service.');
 
+      const quoteExtra =
+        (quote.requestSnapshot as { extraCleaner?: boolean } | null)?.extraCleaner === true;
       const hold = await bookings.holdSlot({
-        service,
+        service: withEffectiveCrew(service, quoteExtra),
         startUtc: new Date(input.startAt),
         customerId,
       });
@@ -2335,6 +2403,44 @@ export function createApi(deps: ApiDeps) {
         throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown address.');
       }
 
+      const quoteRow = await prisma.quote.findUnique({
+        where: { id: input.quoteId },
+        select: { requestSnapshot: true, priceSnapshot: true },
+      });
+      // First-service products credit (Matt 2026-12-19 06:23): $12 toward
+      // products, once per customer. Guest quotes apply it provisionally;
+      // verify + reserve the claim before confirming so a returning
+      // customer never collects it twice.
+      const promotionApplied = (
+        quoteRow?.priceSnapshot as {
+          snapshot?: { promotionApplied?: { id: string; code: string; amountCents: number } | null };
+        } | null
+      )?.snapshot?.promotionApplied ?? null;
+      const claims = new PromotionClaimService(prisma, now);
+      let productsClaim: { id: string } | null = null;
+      if (promotionApplied?.code === 'BIENVENUE12') {
+        const priorBookings = await prisma.booking.count({
+          where: { customerId, status: { not: 'CANCELLED' } },
+        });
+        if (priorBookings > 0 || !(await claims.isEligible(customerId, NEW_CUSTOMER_FAMILY))) {
+          throw new ApiError(
+            409,
+            'QUOTE_REPRICE_REQUIRED',
+            'The first-service products credit has already been used on this account. Refresh your price to continue.',
+          );
+        }
+        productsClaim = await claims.reserve({
+          customerId,
+          promotionId: promotionApplied.id,
+          promotionFamily: NEW_CUSTOMER_FAMILY,
+          amountCents: promotionApplied.amountCents,
+          quoteId: input.quoteId,
+        });
+      }
+      const extraCleaner =
+        (quoteRow?.requestSnapshot as { extraCleaner?: boolean } | null)?.extraCleaner === true;
+      const effectiveService = withEffectiveCrew(service, extraCleaner);
+
       let booking;
       try {
         booking = await bookings.confirmBooking({
@@ -2342,13 +2448,61 @@ export function createApi(deps: ApiDeps) {
           quoteId: input.quoteId,
           customerId, // from session, never from body
           addressId: input.addressId,
-          service,
-          serviceDetails: input.serviceDetails,
+          service: effectiveService,
+          serviceDetails: {
+            ...(input.serviceDetails ?? {}),
+            paymentChoice: input.paymentChoice ?? 'card',
+            extraCleaner,
+          },
         });
       } catch (e) {
+        if (productsClaim) await claims.release(productsClaim.id, 'BOOKING_FAILED').catch(() => {});
         // Free the key so a genuine retry can run.
         if (recordId) await idempotency.abandon(recordId);
         throw e;
+      }
+      if (productsClaim) {
+        await claims.redeem(productsClaim.id, booking.id).catch(() => {});
+      }
+
+      // Owner order 2026-12-18: Matt is pinged (email, plus SMS when a
+      // number is configured) on every new booking; the managing stays on
+      // our side. A failed/unconfigured alert is recorded SUPPRESSED/FAILED
+      // by the notification service and never fails the customer's booking.
+      try {
+        const customer = await prisma.customer.findUnique({
+          where: { id: customerId },
+          include: { phones: true },
+        });
+        const hours = Math.round(((service.appointmentDurationMinutes ?? (booking.endUtc.getTime() - booking.startUtc.getTime()) / 60000) / 60) * 10) / 10;
+        await notifyOwnerNewBooking(notifications, {
+          bookingId: booking.id,
+          vars: {
+            bookingNumber: booking.bookingNumber,
+            service: `${service.name.fr} — ${hours} h (équipe interne prévue : ${effectiveService.requiredStaffCount}${extraCleaner ? ', 2e employé pris par le client' : ''})`,
+            when: new Intl.DateTimeFormat('fr-CA', {
+              timeZone: 'America/Toronto',
+              dateStyle: 'full',
+              timeStyle: 'short',
+            }).format(booking.startUtc),
+            address: [address.unit, address.formattedAddress].filter(Boolean).join(', '),
+            customer: [
+              [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || 'Client',
+              customer?.email,
+              customer?.phones[0]?.phoneE164,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            amount: `${(booking.grandTotalCents / 100).toFixed(2)} $ CAD`,
+            payment:
+              input.paymentChoice === 'interac'
+                ? 'Virement Interac en attente'
+                : 'Carte (Stripe) / paiement plus tard — aucun montant collecté à la réservation',
+          },
+        });
+      } catch {
+        // Alerting must never break a confirmed booking; the notification
+        // row (or its absence in logs) is the evidence, not a 500.
       }
 
       const body = { booking: publicBooking(booking) };
@@ -2413,7 +2567,10 @@ export function createApi(deps: ApiDeps) {
   app.post(
     '/api/v1/address/select',
     wrap(async (req, res) => {
-      const customerId = requireCustomer(req);
+      // Guests may select an address to see their price and the available
+      // times; only a signed-in customer gets it saved to their account.
+      // The login gate lives at the slot hold, not at the address click.
+      const customerId = req.customerId ?? null;
       const provider = requirePlaces();
       const { placeId, sessionId, unit, label } = req.body as {
         placeId?: string;
@@ -2432,6 +2589,25 @@ export function createApi(deps: ApiDeps) {
 
       // Validate the trip before saving the address or queueing a profile update.
       const route = await provider.computeRoute(origin, { placeId });
+
+      if (!customerId) {
+        res.json({
+          address: {
+            id: null,
+            placeId: address.placeId,
+            formattedAddress: address.formattedAddress,
+            city: address.city,
+            postalCode: address.postalCode,
+            unit: unit ?? null,
+          },
+          travel: {
+            distanceKm: Math.round(route.distanceKm * 10) / 10,
+            durationMinutes: Math.round(route.durationSeconds / 60),
+          },
+          guest: true,
+        });
+        return;
+      }
 
       const saved = await prisma.$transaction(async (transaction) => {
         const created = await transaction.customerAddress.create({
@@ -2463,6 +2639,7 @@ export function createApi(deps: ApiDeps) {
       res.json({
         address: {
           id: saved.id,
+          placeId: saved.placeId,
           formattedAddress: saved.formattedAddress,
           city: saved.city,
           postalCode: saved.postalCode,
@@ -2768,8 +2945,9 @@ export function createApi(deps: ApiDeps) {
 
   /**
    * Publicly advertisable welcome offers, read from the promotion engine.
-   * The brand board shows "up to $20 off"; this returns whatever is actually
-   * seeded and active, so the marketing can never drift from the rules.
+   * Matt 2026-12-19 06:23: no $15 / 15% signup discount. First service,
+   * R2NETTE supplies the cleaning products: $12 credit, $13.80 value with
+   * GST/QST. Returns whatever is seeded/active so marketing cannot drift.
    */
   app.get(
     '/api/v1/promotions/public',
@@ -2787,9 +2965,13 @@ export function createApi(deps: ApiDeps) {
           code: p.code,
           label: p.label,
           amountCents: p.amountCents,
+          // $12.00 + 5% GST + 9.975% QST = $13.80 taxes included.
+          valueWithTaxCents: p.amountCents === null ? null : Math.round(p.amountCents * 1.14975),
           categoryId: p.categoryId,
         })),
         maxAmountCents: promos[0]?.amountCents ?? null,
+        maxValueWithTaxCents:
+          promos[0]?.amountCents == null ? null : Math.round(promos[0].amountCents * 1.14975),
       });
     }),
   );
@@ -2832,11 +3014,38 @@ export function createApi(deps: ApiDeps) {
     }),
   );
 
+
+  // Email-signup popup (first service: cleaning products supplied, $12
+  // credit = $13.80 with tax). Capture only, explicit consent; sends NO email.
+  app.post(
+    '/api/v1/leads/email-signup',
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          email: z.string().trim().toLowerCase().email().max(254),
+          consent: z.literal(true),
+          locale: z.enum(['fr', 'en', 'es']).optional(),
+        })
+        .parse(req.body);
+      const lead = await prisma.emailLead.upsert({
+        where: { email: body.email },
+        create: {
+          email: body.email,
+          locale: body.locale ?? 'fr',
+          consentAt: now(),
+          promoCode: 'BIENVENUE12',
+        },
+        update: { locale: body.locale ?? undefined, consentAt: now(), promoCode: 'BIENVENUE12' },
+      });
+      res.status(201).json({ ok: true, promoCode: 'BIENVENUE12', discountCents: 1200, valueWithTaxCents: 1380 });
+    }),
+  );
+
   /* ---------------- operations (admin + crew) ----------------
    * Staff routes live in createOpsApi. They were previously only mounted
    * in tests, which meant /admin and /crew had a UI and no working API.
    */
-  app.use(createOpsApi({ prisma, voice: deps.voice ?? null, now, facebookGraph }));
+  app.use(createOpsApi({ prisma, voice: deps.voice ?? null, now, verification, facebookGraph }));
 
   /* ---------------- errors ---------------- */
 

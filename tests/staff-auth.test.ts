@@ -325,6 +325,50 @@ d('staff authentication', () => {
     expect(still.status).toBe('PENDING'); // unchanged
   });
 
+  describe('cutover: why online booking is empty', () => {
+    const item = (body: { items: { key: string; status: string; detail: string }[] }, key: string) =>
+      body.items.find((i) => i.key === key)!;
+
+    it('shows open times and the dispatch origin as ready when cleaners have hours', async () => {
+      const prev = { lat: process.env.BUSINESS_ORIGIN_LAT, lng: process.env.BUSINESS_ORIGIN_LNG };
+      process.env.BUSINESS_ORIGIN_LAT = '45.5';
+      process.env.BUSINESS_ORIGIN_LNG = '73.6'; // positive magnitude, as typed in production
+      try {
+        const owner = await login(OWNER);
+        const res = await request(app).get('/api/v1/admin/cutover').set('Cookie', owner);
+        expect(res.status).toBe(200);
+        expect(item(res.body, 'booking-slots').status).toBe('READY');
+        expect(item(res.body, 'booking-slots').detail).toMatch(/next 30 days/);
+        expect(item(res.body, 'booking-origin').status).toBe('READY');
+        expect(item(res.body, 'booking-origin').detail).toMatch(/corrected/);
+      } finally {
+        if (prev.lat === undefined) delete process.env.BUSINESS_ORIGIN_LAT;
+        else process.env.BUSINESS_ORIGIN_LAT = prev.lat;
+        if (prev.lng === undefined) delete process.env.BUSINESS_ORIGIN_LNG;
+        else process.env.BUSINESS_ORIGIN_LNG = prev.lng;
+      }
+    });
+
+    it('says exactly what is missing when no cleaner has weekly hours or the origin is unset', async () => {
+      await prisma.staffAvailability.deleteMany();
+      const prev = { lat: process.env.BUSINESS_ORIGIN_LAT, lng: process.env.BUSINESS_ORIGIN_LNG };
+      delete process.env.BUSINESS_ORIGIN_LAT;
+      delete process.env.BUSINESS_ORIGIN_LNG;
+      try {
+        const owner = await login(OWNER);
+        const res = await request(app).get('/api/v1/admin/cutover').set('Cookie', owner);
+        expect(res.status).toBe(200);
+        expect(item(res.body, 'booking-slots').status).toBe('ACTION_REQUIRED');
+        expect(item(res.body, 'booking-slots').detail).toMatch(/weekly hours/);
+        expect(item(res.body, 'booking-origin').status).toBe('ACTION_REQUIRED');
+        expect(item(res.body, 'booking-origin').detail).toMatch(/BUSINESS_ORIGIN_LAT/);
+      } finally {
+        if (prev.lat !== undefined) process.env.BUSINESS_ORIGIN_LAT = prev.lat;
+        if (prev.lng !== undefined) process.env.BUSINESS_ORIGIN_LNG = prev.lng;
+      }
+    });
+  });
+
   it('a cleaner cannot reach any admin surface', async () => {
     const cookie = await login(CLEANER);
     for (const path of [

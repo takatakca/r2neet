@@ -95,9 +95,9 @@ const reasons: Record<string, [string, string]> = {
   'terms-needed': ['Cochez la case des conditions pour créer votre compte, puis touchez Autoriser.', 'Tick the terms box to create your account, then tap Authorize.'],
   cancelled: ['Vous avez refusé l’accès. Vous pouvez recommencer quand vous voulez.', 'You refused access. You can start again whenever you like.'],
   expired: ['La connexion a expiré. Recommencez.', 'The sign-in expired. Start again.'],
-  'link-required': ['Un autre compte TAKATAK est déjà relié au compte R2NETTE de ce courriel. Utilisez ce compte, ou appelez le (514) 825-2825.', 'Another TAKATAK account is already linked to the R2NETTE account for this email. Use that account, or call (514) 825-2825.'],
+  'link-required': ['Un autre compte TAKATAK est déjà relié au compte R2NETTE de ce courriel. Utilisez ce compte, ou appelez le (514) 444-8578.', 'Another TAKATAK account is already linked to the R2NETTE account for this email. Use that account, or call (514) 444-8578.'],
   'email-required': ['Votre compte TAKATAK n’a pas de courriel confirmé. Utilisez le code par courriel.', 'Your TAKATAK account has no confirmed email. Use the email code.'],
-  unavailable: ['Connexion indisponible pour le moment. Réessayez ou appelez le (514) 825-2825.', 'Sign-in is unavailable right now. Try again or call (514) 825-2825.'],
+  unavailable: ['Connexion indisponible pour le moment. Réessayez ou appelez le (514) 444-8578.', 'Sign-in is unavailable right now. Try again or call (514) 444-8578.'],
   error: ['La connexion n’a pas fonctionné. Réessayez.', 'The sign-in did not work. Try again.'],
 };
 

@@ -17,6 +17,7 @@
     "dev": "node scripts/dev.mjs",
     "start": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs src/api/server.ts",
     "staff:create": "vite-node scripts/create-staff.ts --",
+    "roster:seed": "vite-node scripts/seed-roster-capacity.ts",
     "worker:recurrence": "vite-node scripts/recurrence-worker.ts",
     "worker:billing": "vite-node scripts/billing-worker.ts",
     "worker:maintenance": "vite-node scripts/maintenance-worker.ts",
@@ -30,6 +31,7 @@
     "ci": "npx tsc --noEmit && npm run build && npx vitest run",
     "test:invariants": "vitest run --reporter=json --outputFile=/tmp/vitest-results.json && vite-node scripts/check-invariants.ts -- /tmp/vitest-results.json",
     "sync:takatak-backfill": "vite-node scripts/takatak-sync-backfill.ts",
+    "sync:takatak-preflight": "vite-node scripts/takatak-sync-preflight.ts",
     "test:browser:premium": "vite-node scripts/verify-premium-browser.ts"
   },
   "devDependencies": {

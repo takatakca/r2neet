@@ -34,8 +34,13 @@ function clearMarketingCookies() {
 function setup() {
   if (document.getElementById('privacyBanner')) return;
   const banner=document.createElement('section'); banner.id='privacyBanner';banner.className='privacy-banner';banner.setAttribute('aria-label',say('Vos choix de confidentialité','Your privacy choices'));
-  banner.innerHTML=`<div><strong>${say('Votre visite. Vos choix.','Your visit. Your choices.')}</strong><p>${say('Les témoins nécessaires font fonctionner votre réservation. Les traceurs de mesure et de publicité restent désactivés sans votre accord.','Necessary cookies keep your booking working. Measurement and advertising trackers stay off without your permission.')} <a href="/privacy">${say('Confidentialité','Privacy')}</a></p></div><div class="privacy-actions"><button type="button" data-choice="deny">${say('Tout refuser','Reject optional')}</button><button type="button" data-choice="manage">${say('Personnaliser','Customize')}</button><button type="button" data-choice="accept">${say('Tout accepter','Accept all')}</button></div><p role="status" id="privacyStatus"></p>`;
+  // Slim bottom bar (owner order 2026-12-18): one tap Accept all, discreet
+  // refuse/customize, never covering the booking flow.
+  banner.innerHTML=`<p class="privacy-text">${say('Témoins nécessaires toujours actifs; mesure et publicité seulement avec votre accord.','Necessary cookies always on; measurement and ads only with your permission.')} <a href="/privacy">${say('Confidentialité','Privacy')}</a></p><div class="privacy-actions"><button type="button" class="privacy-link" data-choice="manage">${say('Personnaliser','Customize')}</button><button type="button" class="privacy-ghost" data-choice="deny">${say('Refuser','Reject')}</button><button type="button" class="privacy-accept" data-choice="accept">${say('Accepter tout','Accept all')}</button></div><p role="status" id="privacyStatus"></p>`;
   banner.hidden=choice!==null;document.body.append(banner);
+  const publishHeight=()=>document.documentElement.style.setProperty('--privacy-h',banner.hidden?'0px':`${banner.offsetHeight}px`);
+  publishHeight();new ResizeObserver(publishHeight).observe(banner);
+  new MutationObserver(publishHeight).observe(banner,{attributes:true,attributeFilter:['hidden']});
   const manage=document.createElement('button');manage.className='privacy-manage';manage.type='button';manage.textContent=say('Mes témoins','Cookie choices');manage.addEventListener('click',openPreferences);document.body.append(manage);
   banner.addEventListener('click',e=>{const action=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-choice]')?.dataset.choice;if(action==='manage')openPreferences();if(action==='deny')void save(false,false);if(action==='accept')void save(true,true);});
   if (!choice?.marketing) clearMarketingCookies();

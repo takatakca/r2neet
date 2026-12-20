@@ -46,6 +46,9 @@ import {
   type Booking,
 } from './api.js';
 import { checkoutMode, mapPaymentError, type PaymentConfig } from './checkout.js';
+import { extraEmployeeOffer } from './extra-employee.js';
+import { familySwitchTarget, shouldCloseOpenFamily } from './family-switch.js';
+import { isRetryableQuoteError, QUOTE_RETRY_DELAYS_MS } from './quote-retry.js';
 
 type BootState = 'BOOTING' | 'READY' | 'API_UNAVAILABLE' | 'FRONTEND_ERROR';
 
@@ -60,6 +63,10 @@ if (S.propertyType === 'airbnb') {
   S.propertyType = 'apartment';
   S.isShortTermRental = true;
 }
+// Matt 2026-12-19: Basic/Deep 2 hours is no longer offered. Old drafts and
+// deep links move to the matching 3-hour service instead of resurrecting it.
+if (S.serviceOptionId === 'svc_basic_2x2') S.serviceOptionId = 'svc_basic_1x3';
+if (S.serviceOptionId === 'svc_deep_2x2') S.serviceOptionId = 'svc_deep_1x3';
 let services: ServiceOption[] = [];
 let addOns: AddOnOption[] = [];
 let productSupplyOptions: ProductSupplyOption[] = [];
@@ -76,6 +83,18 @@ let selectedDay: string | null = null;
 let quoteSeq = 0;
 let reviews: { averageRating: number | null; reviewCount: number } | null = null;
 let bookingResult: Booking | null = null;
+/** Completed sections the customer manually reopened with the chevron. */
+const expandedSections = new Set<string>();
+/** Payment preference chosen at checkout: card (Stripe) or Interac e-Transfer. */
+let paymentChoice: 'card' | 'interac' = 'card';
+const PROMO15_KEY = 'r2n_promo15';
+function promo15Code(): string | null {
+  try {
+    const code = localStorage.getItem(PROMO15_KEY + '_code');
+    // Retired $15 code (Matt 2026-12-19): never send it again.
+    return code === 'BIENVENUE12' ? code : null;
+  } catch { return null; }
+}
 
 const STEPS = [
   'service',
@@ -92,6 +111,8 @@ const STEPS = [
 
 /** Furthest step reached (index in STEPS): later tabs stay locked until the customer gets there. */
 let furthestStep = 0;
+let prevStepIdx = 0;
+let slideDir = 'fwd';
 
 const $ = (id: string) => document.getElementById(id);
 
@@ -161,27 +182,6 @@ async function installApp(): Promise<void> {
   }
 }
 
-/**
- * Roll a money value from its previous number to the new one.
- *
- * The price is the emotional centre of this flow, so it should never snap.
- * Reduced-motion users get the final value immediately.
- */
-function countMoney(el: HTMLElement, from: number, to: number, ms = 520): void {
-  if (reduceMotion() || from === to) {
-    el.textContent = formatMoney(to, locale);
-    return;
-  }
-  const started = performance.now();
-  const step = (now: number) => {
-    const t = Math.min(1, (now - started) / ms);
-    const eased = 1 - Math.pow(1 - t, 3);
-    el.textContent = formatMoney(Math.round(from + (to - from) * eased), locale);
-    if (t < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
 /** One-shot class used to pulse an element when its value changes. */
 function pulse(el: Element | null, cls = 'pulse', ms = 520): void {
   if (!el || reduceMotion()) return;
@@ -226,7 +226,7 @@ function installErrorBoundary(): void {
 /* ------------------------------------------------------------------ */
 
 function applyLocale(): void {
-  document.documentElement.lang = locale === 'fr' ? 'fr-CA' : 'en-CA';
+  document.documentElement.lang = locale === 'fr' ? 'fr-CA' : locale === 'es' ? 'es' : 'en-CA';
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((el) => {
     const key = el.dataset.t!;
     const value = t(key);
@@ -238,12 +238,15 @@ function applyLocale(): void {
     const value = t(key);
     if (value !== key) el.placeholder = value;
   });
-  document.querySelectorAll<HTMLElement>('.lang button').forEach((b) => {
+  document.querySelectorAll<HTMLElement>('[data-action="set-locale"]').forEach((b) => {
     b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.locale === locale));
   });
   const addr = $('addrInput') as HTMLInputElement | null;
   if (addr) addr.placeholder = t('address.search');
+  if (services.length) renderFamilies();
+  renderPromoValue();
   render();
+  renderLedger();
 }
 
 /* ------------------------------------------------------------------ */
@@ -264,6 +267,17 @@ const showError = (e: unknown) =>
   toast(translateError(locale, e instanceof ApiError ? e.code : undefined));
 
 const svc = () => services.find((s) => s.id === S.serviceOptionId) ?? null;
+/** Catalogue names ship en/fr; Spanish UI falls back to English names. */
+const ES_NAMES: Record<string, string> = {
+  'Move-In / Move-Out Cleaning — 2 Cleaners × 2 Hours': 'Limpieza de mudanza — 2 personas × 2 horas',
+  'Carpet Cleaning': 'Limpieza de alfombras',
+  'Window Cleaning — Quote Required': 'Limpieza de ventanas — cotización requerida',
+  'Laundry wash & fold': 'Lavado y doblado de ropa', 'per load': 'por carga',
+  'Garbage removal': 'Retiro de basura', flat: 'precio fijo',
+  'Glass / patio door cleaning': 'Limpieza de puertas de vidrio', 'per door': 'por puerta',
+};
+const locName = (n: { en: string; fr: string }): string =>
+  locale === 'fr' ? n.fr : locale === 'es' ? (ES_NAMES[n.en] ?? n.en) : n.en;
 
 /* ------------------------------------------------------------------ */
 /* services                                                            */
@@ -340,14 +354,105 @@ function renderFamilies(): void {
   renderServiceOptions();
 }
 
+
+/**
+ * Client-facing service label (Matt 2026-12-18 17:21): the customer never
+ * chooses how many cleaners come — that is R2NETTE's dispatch decision.
+ * Basic/Deep are shown by duration only, simply "Femme de ménage" /
+ * "Cleaning", at the prices already in the catalogue.
+ */
+function serviceDisplayName(s: ServiceOption): string {
+  const hrs = s.appointmentDurationMinutes ? s.appointmentDurationMinutes / 60 : null;
+  if (s.categoryId === 'cat_basic' || s.categoryId === 'cat_deep') {
+    const base =
+      locale === 'fr'
+        ? s.categoryId === 'cat_deep'
+          ? 'Grand ménage'
+          : 'Femme de ménage'
+        : locale === 'es'
+          ? s.categoryId === 'cat_deep'
+            ? 'Limpieza profunda'
+            : 'Limpieza básica'
+          : s.categoryId === 'cat_deep'
+            ? 'Deep clean'
+            : 'Basic clean';
+    return hrs ? `${base} — ${hrs} ${t('service.hours')}` : base;
+  }
+  return locName(s.name);
+}
+
+/**
+ * One client option per duration. Where a duration existed at two crew
+ * sizes (3 h: 1 cleaner $110 / 2 cleaners $200 Basic), the client sees the
+ * duration once at the existing 1-cleaner price; dispatch decides crew.
+ * Matt 2026-12-19 removed the 2-hour Basic/Deep choice: 3 h and 4 h only.
+ */
+function clientServiceOptions(familyId: string): ServiceOption[] {
+  const list = services.filter((x) => x.categoryId === familyId && (x.appointmentDurationMinutes ?? 0) >= 180);
+  if (familyId !== 'cat_basic' && familyId !== 'cat_deep') return list;
+  const byDuration = new Map<number, ServiceOption>();
+  for (const opt of list) {
+    const dur = opt.appointmentDurationMinutes ?? 0;
+    const kept = byDuration.get(dur);
+    if (!kept || opt.requiredStaffCount < kept.requiredStaffCount) byDuration.set(dur, opt);
+  }
+  return [...byDuration.values()].sort(
+    (a, b) => (a.appointmentDurationMinutes ?? 0) - (b.appointmentDurationMinutes ?? 0),
+  );
+}
+
+/**
+ * Second-employee POP-UP (Matt 2026-12-18 18:59 + 19:00): when the client
+ * clicks a duration, a pop-up coordinated with THAT choice appears — one
+ * price only, never both Basic and Deep. Basic +$35/h, Deep +$45/h,
+ * total for the chosen duration, maximum 2 employees. Checkbox, then
+ * Accept / Decline. Closing without a choice = no extra, flow continues.
+ */
+let extraPopupResolve: ((accepted: boolean) => void) | null = null;
+
+function askExtraEmployee(service: ServiceOption): Promise<boolean> {
+  const hrs = service.appointmentDurationMinutes ? service.appointmentDurationMinutes / 60 : 0;
+  const offer = extraEmployeeOffer(service.categoryId, hrs);
+  if (!offer || !hrs) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    extraPopupResolve = resolve;
+    openSheet(`
+      <div class="extra-pop">
+        <p class="extra-pop-for">${esc(t('extra.for', { service: serviceDisplayName(service) }))}</p>
+        <h2>${esc(t('extra.question'))}</h2>
+        <label class="extra-pop-check">
+          <input type="checkbox" id="extraPopCheck" ${S.extraCleaner ? 'checked' : ''}>
+          <span>${esc(t('extra.rate', { rate: formatMoney(offer.rateCents, locale) }))} · ${esc(t('extra.total', { amount: formatMoney(offer.totalCents, locale), h: hrs }))}</span>
+        </label>
+        <p class="extra-pop-max">${esc(t('extra.max'))}</p>
+        <div class="extra-pop-actions">
+          <button type="button" class="btn btn-ghost" data-action="extra-decline">${esc(t('extra.decline'))}</button>
+          <button type="button" class="btn btn-primary" data-action="extra-accept">${esc(t('extra.accept'))}</button>
+        </div>
+      </div>`);
+  });
+}
+
+function settleExtraPopup(accepted: boolean): void {
+  const check = document.getElementById('extraPopCheck') as HTMLInputElement | null;
+  S.extraCleaner = accepted && check?.checked === true;
+  S.slotStartAt = null;
+  saveDraft(S);
+  closeSheet();
+  render();
+  void refreshQuote();
+  const resolve = extraPopupResolve;
+  extraPopupResolve = null;
+  resolve?.(S.extraCleaner === true);
+}
+
 function serviceOptionsHtml(familyId: string): string {
-  const list = services.filter((s) => s.categoryId === familyId);
+  const list = clientServiceOptions(familyId);
   return (
     `<div class="eyebrow">${esc(t('service.crew'))}</div><div class="opts">` +
     list
       .map((s) => {
         const hrs = s.appointmentDurationMinutes ? s.appointmentDurationMinutes / 60 : null;
-        const crew = `${s.requiredStaffCount} ${s.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')}`;
         const price =
           s.pricingMode === 'QUOTE_REQUIRED'
             ? `<span class="amt sm">${esc(t('service.quote'))}</span>`
@@ -355,8 +460,7 @@ function serviceOptionsHtml(familyId: string): string {
         return `<button type="button" class="opt" data-action="pick-service" data-service="${s.id}"
           aria-pressed="${S.serviceOptionId === s.id}">
           <span class="chk">${TICK}</span>
-          <span class="opt-b"><span class="opt-t">${esc(s.name[locale] ?? s.name.en)}</span>
-          <span class="service-choice-meta"><span>${esc(crew)}</span>${hrs ? `<span>${esc(`${hrs} ${t('service.hours')}`)}</span>` : ''}</span></span>
+          <span class="opt-b"><span class="opt-t">${esc(serviceDisplayName(s))}</span></span>
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
@@ -434,7 +538,7 @@ function renderWelcome(): void {
       <div class="usual">
         <div class="eyebrow light">${esc(t('usual.title'))}</div>
         <div class="usual-svc">${esc(u.serviceName)}</div>
-        <div class="usual-meta">${u.requiredStaffCount} ${u.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')} · ${esc(t('frequency.' + u.frequency))}</div>
+        <div class="usual-meta">${esc(t('frequency.' + u.frequency))}</div>
         <div class="usual-addr">${esc(u.addressSummary ?? '')}</div>
         <button class="btn btn-primary full" data-action="use-usual">${esc(t('usual.cta'))}</button>
         <button class="link light" data-action="goto" data-step="property">${esc(t('usual.change'))}</button>
@@ -450,13 +554,15 @@ function renderWelcome(): void {
 /* property / products / frequency                                     */
 /* ------------------------------------------------------------------ */
 
+const propSvg = (paths: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const PROPS = [
-  { id: 'apartment', ic: '🏢', k: 'property.apartment' },
-  { id: 'condo', ic: '🏙', k: 'property.condo' },
-  { id: 'house', ic: '🏡', k: 'property.house' },
-  { id: 'chalet', ic: '🌲', k: 'property.chalet' },
-  { id: 'commercial', ic: '🏬', k: 'property.commercial' },
-  { id: 'other', ic: '⌂', k: 'property.other' },
+  { id: 'apartment', ic: propSvg('<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/>'), k: 'property.apartment' },
+  { id: 'condo', ic: propSvg('<path d="M4 21V8l6-5v18M10 21V11l7-4v14M2 21h20"/><path d="M14 11h1M14 15h1"/>'), k: 'property.condo' },
+  { id: 'house', ic: propSvg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'), k: 'property.house' },
+  { id: 'chalet', ic: propSvg('<path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/>'), k: 'property.chalet' },
+  { id: 'commercial', ic: propSvg('<path d="M4 21V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v16"/><path d="M2 21h20M8 8h8M8 12h8M10 21v-4h4v4"/>'), k: 'property.commercial' },
+  { id: 'other', ic: propSvg('<circle cx="12" cy="12" r="9"/><path d="M12 8v.01M12 11v5"/>'), k: 'property.other' },
 ];
 
 function renderProperty(): void {
@@ -559,12 +665,19 @@ function renderProducts(): void {
     const price = option.amountCents === 0
       ? t('products.free')
       : `+${formatMoney(option.amountCents, locale)} <small>${esc(t('products.plusTax'))}</small>`;
+    // Real product photos (Matt 2026-12-18 18:59): green eco/biodegradable
+    // products when R2NETTE brings them; the client's own products at home
+    // with a clear "no need" badge when they supply their own.
+    const img = clientSupplied
+      ? '/assets/products/own-products.svg'
+      : '/assets/products/eco-products.svg';
+    const alt = clientSupplied ? t('products.clientAlt') : t('products.ecoAlt');
     return `<button type="button" class="kit" data-action="pick-product" data-product="${esc(option.type)}"
       aria-pressed="${S.productSupplyOption === option.type}">
-      <span class="kit-art ${clientSupplied ? 'own' : 'r2'}"></span>
+      <span class="kit-media"><img class="kit-img${clientSupplied ? ' own' : ''}" src="${img}" alt="${esc(alt)}" loading="lazy" decoding="async">${clientSupplied ? `<span class="kit-noneed" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.5l13 13"/></svg>${esc(t('products.noNeed'))}</span>` : ''}</span>
       <span class="kit-b"><span class="kit-t">${esc(title)}</span>
       <span class="kit-d">${esc(detail)}</span>
-      <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span></span></button>`;
+      <span class="kit-p${clientSupplied ? '' : ' save'}">${price}</span>${clientSupplied ? '' : `<span class="kit-d">${esc(t('products.firstCredit'))}</span>`}</span></button>`;
   }).join('');
 }
 
@@ -625,8 +738,8 @@ function renderAddOns(): void {
   box.innerHTML = addOns.map((addOn) => {
     const quantity = Math.max(0, Number(S.addOns?.[addOn.id] ?? 0));
     const active = quantity > 0;
-    const unit = addOn.unitLabel[locale] ?? addOn.unitLabel.en;
-    const name = addOn.name[locale] ?? addOn.name.en;
+    const unit = locName(addOn.unitLabel);
+    const name = locName(addOn.name);
     const price = formatMoney(addOn.unitAmountCents, locale);
 
     if (!addOn.quantityEnabled) {
@@ -665,7 +778,7 @@ function renderAddress(): void {
   const picked = $('addrPicked');
   if (!box || !search || !picked) return;
 
-  if (saved.length && !S.addressId) {
+  if (saved.length && !S.addressId && !S.addressPlaceId) {
     box.innerHTML =
       `<div class="eyebrow">${esc(t('address.saved'))}</div><div class="opts mb">` +
       saved
@@ -679,7 +792,7 @@ function renderAddress(): void {
       `</div><div class="eyebrow">${esc(t('address.elsewhere'))}</div>`;
   } else box.innerHTML = '';
 
-  if (S.addressId && S.addressSummary) {
+  if ((S.addressId || S.addressPlaceId) && S.addressSummary) {
     search.hidden = true;
     picked.hidden = false;
     picked.innerHTML = `<div class="found"><span class="ok">✓</span>
@@ -698,23 +811,48 @@ function renderAddress(): void {
 
 async function refreshQuote(): Promise<void> {
   const s = svc();
-  if (!s || !S.frequency || s.pricingMode === 'QUOTE_REQUIRED') return;
-  if (s.productSupplyMode === 'REQUIRED_SELECTION' && !S.productSupplyOption) return;
+  if (!s || s.pricingMode === 'QUOTE_REQUIRED') return;
+  // Price preview from the first screen (proof 23:29: footer showed
+  // "— Total" until frequency+products were picked). Until the client
+  // chooses, price the neutral defaults — one-time, own products (free) —
+  // and re-price the moment a real choice is made. No price changes.
+  const frequency = S.frequency ?? 'ONE_TIME';
+  const productSupplyOption =
+    S.productSupplyOption ??
+    (s.productSupplyMode === 'REQUIRED_SELECTION' ? 'CLIENT_SUPPLIED' : undefined);
   const seq = ++quoteSeq;
-  try {
-    const res = await api.quote({
-      serviceOptionId: S.serviceOptionId!,
-      frequency: S.frequency,
-      productSupplyOption: S.productSupplyOption ?? undefined,
-      addressId: S.addressId ?? undefined,
-      addOns: selectedAddOns(),
-    });
-    if (seq !== quoteSeq) return;
-    quote = res.quote;
-    paymentCfg = null;
-    renderLedger();
-  } catch (e) {
-    showError(e);
+  // Transient quote failures (deploy-window 503, network blip) retry
+  // with backoff: after a Basic↔Deep switch the stale quote is already
+  // cleared, so one failed request left the total at "—" forever
+  // (live FAIL 2026-12-19 after PR #100). Only the latest refresh
+  // retries/renders; a superseded one stops silently.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await api.quote({
+        serviceOptionId: S.serviceOptionId!,
+        frequency,
+        productSupplyOption,
+        addressId: S.addressId ?? undefined,
+        placeId: S.addressId ? undefined : (S.addressPlaceId ?? undefined),
+        addOns: selectedAddOns(),
+        extraCleaner: S.extraCleaner === true,
+        promotionCode: promo15Code() ?? undefined,
+      });
+      if (seq !== quoteSeq) return;
+      quote = res.quote;
+      paymentCfg = null;
+      renderLedger();
+      return;
+    } catch (e) {
+      if (seq !== quoteSeq) return;
+      const delay = QUOTE_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined || !isRetryableQuoteError(e)) {
+        showError(e);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (seq !== quoteSeq) return;
+    }
   }
 }
 
@@ -724,7 +862,14 @@ function renderLedger(): void {
   if (!box || !sticky) return;
   if (!quote) {
     box.innerHTML = `<div class="empty">${esc(t('ledger.empty'))}</div>`;
-    sticky.hidden = true;
+    // Total + Continue stay visible on every screen of the pop-up, even
+    // before the first quote (total shows — until priced).
+    sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;
+    const staleTot = $('stickyTot');
+    if (staleTot) staleTot.textContent = '—';
+    const staleSave = $('stickySave');
+    if (staleSave) staleSave.hidden = true;
+    lastTotalCents = 0;
     return;
   }
   let h = '<div class="lines">';
@@ -734,7 +879,7 @@ function renderLedger(): void {
     // Lines cascade in rather than appearing as a block.
     h += `<div class="ln${save ? ' save' : ''}${l.subtotalCents === 0 ? ' mut' : ''}"
       style="animation-delay:${row++ * 45}ms">
-      <span class="l">${esc(l.description)}</span>
+      <span class="l">${esc(l.type === 'SERVICE' && svc() ? serviceDisplayName(svc()!) : l.code === 'extra-cleaner' ? t('extra.line', { h: l.quantity ?? '' }) : l.description)}</span>
       <span class="v">${formatMoney(l.subtotalCents, locale)}</span></div>`;
   }
   h += `<div class="ln rule mut"><span class="l">${esc(t('ledger.subtotal'))}</span>
@@ -747,7 +892,8 @@ function renderLedger(): void {
     <span class="v" id="ledgerTotal">${formatMoney(lastTotalCents, locale)}</span></div></div><div class="lf">`;
   h += `<div class="due"><span>${esc(t('checkout.dueToday'))}</span>
     <span class="mono">${paymentCfg?.paymentPolicy ? formatMoney(paymentCfg.amountDueNowCents ?? 0, locale) : '—'}</span></div>`;
-  const disc = quote.firstVisit?.appliedDiscount;
+  const savingsCents = -quote.lines.filter((l) => l.subtotalCents < 0).reduce((sum, l) => sum + l.subtotalCents, 0);
+  const disc = savingsCents > 0 ? { amountCents: savingsCents } : null;
   if (disc) h += `<div class="savepill">★ ${formatMoney(disc.amountCents, locale)}</div>`;
   if (quote.subsequentVisitPricingPreview) {
     h += `<div class="nextv"><b>${esc(t('ledger.laterVisits'))}:</b>
@@ -758,11 +904,13 @@ function renderLedger(): void {
 
   const changed = quote.grandTotalCents !== lastTotalCents;
   const ledgerTotal = $('ledgerTotal');
-  if (ledgerTotal) countMoney(ledgerTotal, lastTotalCents, quote.grandTotalCents);
+  // Exact total immediately: a rolling count shows false intermediate
+  // totals (137.90 $ on the way to 137.97 $) behind the pop-up.
+  if (ledgerTotal) ledgerTotal.textContent = formatMoney(quote.grandTotalCents, locale);
 
-  sticky.hidden = false;
+  sticky.hidden = !($('bookingDialog') as HTMLDialogElement | null)?.open;
   const tot = $('stickyTot');
-  if (tot) countMoney(tot, lastTotalCents, quote.grandTotalCents);
+  if (tot) tot.textContent = formatMoney(quote.grandTotalCents, locale);
   if (changed) {
     pulse(document.querySelector('.ledger'));
     pulse(sticky);
@@ -782,6 +930,13 @@ function renderLedger(): void {
 /* ------------------------------------------------------------------ */
 
 function renderDays(): void {
+  const addrBox = $('slotAddress');
+  if (addrBox) {
+    addrBox.hidden = !S.addressSummary;
+    addrBox.innerHTML = S.addressSummary
+      ? `<span class="ok">✓</span><span>${esc(S.addressSummary)}</span><button type="button" class="link" data-action="goto" data-step="address">${esc(t('address.change'))}</button>`
+      : '';
+  }
   const box = $('days');
   if (!box) return;
   const days: { key: string; date: Date }[] = [];
@@ -791,7 +946,7 @@ function renderDays(): void {
   }
   if (!selectedDay) selectedDay = days[1]!.key;
   const fmt = (d: Date, o: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-CA', {
+    new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : locale === 'es' ? 'es-CA' : 'en-CA', {
       timeZone: 'America/Toronto',
       ...o,
     }).format(d);
@@ -812,10 +967,10 @@ async function loadSlots(): Promise<void> {
   area.innerHTML = `<div class="sk sk-line" style="width:52%"></div>
     <div class="sk-slots" style="margin-top:14px">${'<div class="sk sk-slot"></div>'.repeat(8)}</div>`;
   try {
-    const res = await api.availability(S.serviceOptionId, selectedDay);
+    const res = await api.availability(S.serviceOptionId, selectedDay, S.extraCleaner === true);
     if (!res.slots.length) {
       area.innerHTML = `<div class="empty-state">
-        <div class="empty-ic">📅</div>
+        <div class="empty-ic" aria-hidden="true">—</div>
         <div class="empty-t">${esc(t('slots.none'))}</div>
         <button class="btn btn-ghost" data-action="open-help">${esc(t('concierge.callMe'))}</button></div>`;
       return;
@@ -939,6 +1094,22 @@ function setConfirmDisabled(disabled: boolean): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>('#confirmBtn, #sticky [data-action="confirm"]')) button.disabled = disabled;
 }
 
+
+/** Card (Stripe) vs Interac e-Transfer, presented before confirming. */
+function paymentOptionsHtml(): string {
+  const opt = (id: 'card' | 'interac', title: string, note: string) => `
+    <button type="button" class="pay-opt" data-action="pick-payment" data-payment="${id}"
+      aria-pressed="${paymentChoice === id}">
+      <span class="chk">${TICK}</span>
+      <span class="opt-b"><span class="opt-t">${esc(title)}</span>
+      <span class="opt-d">${esc(note)}</span></span>
+    </button>`;
+  return `<div class="pay-opts"><div class="eyebrow">${esc(t('pay.title'))}</div>
+    ${opt('card', t('pay.card'), t('pay.cardNote'))}
+    ${opt('interac', t('pay.interac'), t('pay.interacNote'))}
+  </div>`;
+}
+
 async function renderCheckout(): Promise<void> {
   const area = $('payArea');
   const btn = $('confirmBtn') as HTMLButtonElement | null;
@@ -961,19 +1132,21 @@ async function renderCheckout(): Promise<void> {
 
   if (mode === 'NONE') {
     setConfirmDisabled(false);
-    area.innerHTML = `<div class="checkout-total"><span>${esc(locale === 'fr' ? 'Total, taxes incluses' : 'Total, including tax')}</span><b>${formatMoney(paymentCfg.bookingTotalCents ?? quote?.grandTotalCents ?? 0, locale)}</b></div><div class="due-hero"><div class="due-amt">${formatMoney(0, locale)}</div>
+    area.innerHTML = paymentOptionsHtml() + `<div class="checkout-total"><span>${esc(locale === 'fr' ? 'Total, taxes incluses' : 'Total, including tax')}</span><b>${formatMoney(paymentCfg.bookingTotalCents ?? quote?.grandTotalCents ?? 0, locale)}</b></div><div class="due-hero"><div class="due-amt">${formatMoney(0, locale)}</div>
       <div class="due-lbl">${esc(t('checkout.dueToday'))}</div>
       <p>${esc(t('checkout.payLaterNote'))}</p></div>`;
     return;
   }
   if (mode === 'NOT_CONFIGURED') {
-    area.innerHTML = `<div class="note">${esc(t('checkout.notConfigured'))}
+    // Card payment is not configured yet: say so plainly, but an Interac
+    // e-Transfer booking can still be confirmed as awaiting transfer.
+    area.innerHTML = paymentOptionsHtml() + `<div class="note">${esc(t('checkout.notConfigured'))}
       <button class="link" data-action="open-help">${esc(t('concierge.callMe'))}</button></div>`;
-    setConfirmDisabled(true);
+    setConfirmDisabled(paymentChoice !== 'interac');
     return;
   }
   setConfirmDisabled(false);
-  area.textContent = locale === 'fr' ? 'Après validation de cette réservation, vous accéderez au paiement sécurisé. Montant exigé : ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale) : 'After confirming this booking, continue to secure payment. Due now: ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale);
+  area.innerHTML = paymentOptionsHtml() + `<p class="sub">` + esc(locale === 'fr' ? 'Après validation de cette réservation, vous accéderez au paiement sécurisé. Montant exigé : ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale) : 'After confirming this booking, continue to secure payment. Due now: ' + formatMoney(paymentCfg?.amountDueNowCents ?? 0, locale)) + `</p>`;
 }
 
 async function submitBooking(): Promise<void> {
@@ -998,6 +1171,7 @@ async function submitBooking(): Promise<void> {
         quoteId: quote!.id,
         addressId: S.addressId!,
         serviceDetails: bookingServiceDetails(),
+        paymentChoice,
       },
       `booking:${hold.id}`,
     );
@@ -1005,7 +1179,7 @@ async function submitBooking(): Promise<void> {
     clearDraft();
     bookingResult = res.booking;
     const cfg = await api.paymentConfig(res.booking.id) as PaymentConfig;
-    if (checkoutMode(cfg) !== 'NONE') { location.assign('/payment?booking=' + encodeURIComponent(res.booking.id)); return; }
+    if (paymentChoice !== 'interac' && checkoutMode(cfg) !== 'NONE') { location.assign('/payment?booking=' + encodeURIComponent(res.booking.id)); return; }
     renderConfirmation(res.booking);
     goTo('confirmation');
     burst();
@@ -1039,21 +1213,30 @@ function renderConfirmation(b: Booking): void {
     [t('confirm.time'), `${formatSlotTime(b.startAt, locale)} – ${formatSlotTime(b.endAt, locale)}`],
     [t('confirm.address'), S.addressSummary ?? ''],
     ...(propertyLabel ? [[t('confirm.property'), propertyLabel] as [string, string]] : []),
-    [t('confirm.crew'), String(b.crewSize)],
     [t('confirm.total'), formatMoney(b.grandTotalCents, locale)],
     [t('confirm.payment'), paid ? t('confirm.paid') : t('confirm.payLater')],
   ];
+  const dashboardCopy = locale === 'fr'
+    ? { saved: 'Votre réservation est enregistrée dans votre tableau de bord R2NETTE.', manage: 'Gérer ma réservation', dashboard: 'Ouvrir mon tableau de bord', next: 'Prochaine étape : suivez votre équipe, déplacez ou annulez la visite, payez et retrouvez vos adresses au même endroit.' }
+    : locale === 'es'
+      ? { saved: 'Su reserva está guardada en su panel R2NETTE.', manage: 'Gestionar mi reserva', dashboard: 'Abrir mi panel', next: 'Siguiente paso: siga su equipo, cambie o cancele la visita, pague y encuentre sus direcciones en un solo lugar.' }
+      : { saved: 'Your booking is saved in your R2NETTE dashboard.', manage: 'Manage my booking', dashboard: 'Open my dashboard', next: 'Next: track your crew, reschedule or cancel, pay, and find your addresses in one place.' };
   box.innerHTML = `<div class="confirm">
-      <div class="ctop"><div class="ctick">✓</div>
+      <div class="ctop">
+        <img class="confirm-logo" src="/assets/brand/r2nette-logo-white.svg" alt="R2NETTE">
+        <div class="ctick">✓</div>
         <h2>${esc(t('confirm.title'))}</h2>
-        <p>${esc(t('confirm.sub'))}</p>
+        <p>${esc(dashboardCopy.saved)}</p>
         <div class="cnum">${esc(b.bookingNumber)}</div></div>
       ${rows.map(([k, v]) => `<div class="crow"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
+      ${paymentChoice === 'interac' && !paid ? `<div class="note" style="margin-top:14px"><strong>${esc(t('pay.interac'))} — ${formatMoney(b.grandTotalCents, locale)}</strong><br>${esc(t('pay.interacAfter'))} <b>${esc(b.bookingNumber)}</b></div>` : ''}
     </div>
+    <div class="confirm-next"><strong>${esc(dashboardCopy.dashboard)}</strong><span>${esc(dashboardCopy.next)}</span></div>
     <div class="conf-actions">
+      <a class="btn btn-primary confirm-manage" href="/account?booking=${encodeURIComponent(b.id)}">${esc(dashboardCopy.manage)}</a>
       <button class="btn btn-ghost" data-action="download-ics">${esc(t('confirm.calendar'))}</button>
-      <a class="btn btn-ghost" href="tel:+15148252825">${esc(t('confirm.call'))}</a>
-      <button class="btn btn-primary" data-action="book-another">${esc(t('confirm.another'))}</button>
+      <a class="btn btn-ghost" href="tel:+15144448578">${esc(t('confirm.call'))}</a>
+      <button class="btn btn-ghost" data-action="book-another">${esc(t('confirm.another'))}</button>
     </div>`;
   // Once booked, the live price panel and sticky bar have no job left.
   const sticky = $('sticky');
@@ -1098,7 +1281,7 @@ function openHelp(): void {
     ['usual', 'concierge.bookUsual'],
     ['callme', 'concierge.callMe'],
     ['human', 'concierge.talkToSomeone'],
-  ];
+  ] as const;
   openSheet(`<h2>${esc(t('concierge.title'))}</h2><p class="s">${esc(t('concierge.sub'))}</p>
     <div class="quick">${actions
       .map(
@@ -1116,7 +1299,7 @@ function openCallback(): void {
     <p class="s">${esc(t('callback.sub'))}</p>
     ${phone ? `<div class="note">${esc(t('callback.using'))} <b>${esc(maskPhoneDisplay(phone))}</b></div>`
             : `<label class="fl" for="cbPhone">${esc(t('otp.phone'))}</label>
-               <input class="inp" id="cbPhone" type="tel" inputmode="tel" placeholder="(514) 825-2825">`}
+               <input class="inp" id="cbPhone" type="tel" inputmode="tel" placeholder="(514) 444-8578">`}
     <div class="quick">
       <button class="quick-a" data-action="callback-now">${esc(t('callback.now'))}</button>
       <button class="quick-a" data-action="callback-5">${esc(t('callback.soon'))}</button>
@@ -1164,30 +1347,27 @@ async function requestCallback(delay: 'NOW' | 'IN_FIVE_MINUTES'): Promise<void> 
  * offers change or are disabled the hero follows automatically. Nothing here
  * is typed in from the brand board.
  */
+let promoValueCents: number | null = null;
+/** Hero offer value in the CURRENT language ($13.80 EN / 13,80 $ FR-ES).
+ *  Re-rendered on every locale switch — it used to keep the format of the
+ *  language the page loaded in (live proof 2026-12-19 06:59). */
+function renderPromoValue(): void {
+  const value = $('promoValue');
+  if (!value || promoValueCents === null) return;
+  value.textContent = formatMoney(promoValueCents, locale);
+}
+
 async function loadPromotions(): Promise<void> {
   try {
     const p = await api.publicPromotions();
-    if (p.maxAmountCents === null || p.maxAmountCents <= 0) return;
+    if (p.maxValueWithTaxCents === null || p.maxValueWithTaxCents <= 0) return;
     const card = $('promoCard');
     const value = $('promoValue');
     if (!card || !value) return;
     card.hidden = false;
-    const target = p.maxAmountCents;
-    // Whole dollars at display size; cents only if the offer actually has them.
-    const show = (cents: number) =>
-      cents % 100 === 0 ? `$${Math.round(cents / 100)}` : formatMoney(cents, locale);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      value.textContent = show(target);
-      return;
-    }
-    const started = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - started) / 700);
-      const at = Math.round((target * (1 - Math.pow(1 - t, 3))) / 100) * 100;
-      value.textContent = show(t < 1 ? at : target);
-      if (t < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    // Hero shows the tax-included value: $12 + GST/QST = $13.80.
+    promoValueCents = p.maxValueWithTaxCents;
+    renderPromoValue();
   } catch {
     /* no offer shown rather than a fabricated one */
   }
@@ -1228,6 +1408,126 @@ async function loadReviews(): Promise<void> {
   }
 }
 
+
+/* ------------------------------------------------------------------ */
+/* email signup popup: first-service products supplied, $12 credit    */
+/* ------------------------------------------------------------------ */
+
+// Opening pop-up (Matt 2026-12-18): shown on every new visit until the
+// client signs up (code stored) or is a known customer. Closing it only
+// dismisses it for THIS visit (sessionStorage) — the old permanent _done
+// flag meant anyone who closed it once (incl. Matt, incl. proof profiles)
+// never saw it again (proof 23:29). Legacy _done is ignored on purpose.
+
+type PromoLang = 'fr' | 'en' | 'es';
+let promoLang: PromoLang = 'en';
+let promoSoundOn = false;
+const PROMO15_VIDEO: Record<PromoLang, string> = {
+  fr: '/assets/video/promo12-fr.mp4',
+  en: '/assets/video/promo12-en.mp4',
+  es: '/assets/video/promo12-es.mp4',
+};
+const PROMO15_TEXT: Record<PromoLang, Record<string, string>> = {
+  fr: { badge: '', title: '12 $ de rabais sur votre premier service, applicable sur les produits ménagers.', sub: '', email: 'Votre courriel', consent: 'Oui, offres R2NETTE par courriel.', cta: 'Appliquer mon rabais de 12 $', no: 'Non merci', error: 'Entrez un courriel valide et cochez la case de consentement.', applied: 'Rabais de 12 $ appliqué.', caption: '', sound: 'Écouter', mute: 'Couper le son', phone: '' },
+  en: { badge: '', title: '$12 off your first service, applicable to cleaning products.', sub: '', email: 'Your email', consent: 'Yes, R2NETTE offers by email.', cta: 'Apply my $12 discount', no: 'No thanks', error: 'Please enter a valid email and check the consent box.', applied: '$12 discount applied.', caption: '', sound: 'Listen', mute: 'Mute', phone: '' },
+  es: { badge: '', title: '12 $ de descuento en su primera limpieza, aplicable a los productos de limpieza.', sub: '', email: 'Su correo electrónico', consent: 'Sí, ofertas de R2NETTE por correo.', cta: 'Aplicar mi descuento de 12 $', no: 'No, gracias', error: 'Ingrese un correo válido y marque la casilla de consentimiento.', applied: 'Descuento de 12 $ aplicado.', caption: '', sound: 'Escuchar', mute: 'Silenciar', phone: '' },
+};
+function applyPromoLang(lang: PromoLang): void {
+  promoLang = lang;
+  const tx = PROMO15_TEXT[lang];
+  const set = (id: string, v: string) => { const el = $(id); if (el) el.textContent = v; };
+  set('promo15Badge', tx.badge!); set('promo15Title', tx.title!); set('promo15Sub', tx.sub!);
+  set('promo15EmailLabel', tx.email!); set('promo15ConsentText', tx.consent!);
+  set('promo15Cta', tx.cta!); set('promo15No', tx.no!);
+  set('promo15Caption', tx.caption!); set('promo15PhoneText', tx.phone!);
+  document.querySelectorAll<HTMLElement>('[data-action="promo15-lang"]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  // Three different speaking videos (Matt 2026-12-19): switching language
+  // swaps the actual file and spoken voice, not only captions/text.
+  const video = $('promo15Video') as HTMLVideoElement | null;
+  const sound = $('promo15Sound') as HTMLButtonElement | null;
+  if (sound) {
+    sound.textContent = promoSoundOn ? `🔊 ${tx.mute}` : `🔊 ${tx.sound}`;
+    sound.setAttribute('aria-pressed', String(promoSoundOn));
+  }
+  if (video) {
+    const nextSrc = PROMO15_VIDEO[lang];
+    const dlg = $('promo15') as HTMLDialogElement | null;
+    if (!video.src.endsWith(nextSrc)) {
+      video.src = nextSrc;
+      video.load();
+    }
+    video.muted = !promoSoundOn;
+    if (dlg?.open) void video.play().catch(() => { /* poster remains */ });
+  }
+}
+
+function maybeShowPromo15(): void {
+  try {
+    if (sessionStorage.getItem(PROMO15_KEY + '_seen')) return;
+  } catch { /* storage unavailable: still show */ }
+  if (ctx?.customer) return; // known customer: no popup
+  if (promo15Code()) return;
+  const dlg = $('promo15') as HTMLDialogElement | null;
+  if (!dlg || dlg.open) return;
+  const bookingDialog = $('bookingDialog') as HTMLDialogElement | null;
+  if (bookingDialog?.open) {
+    // Never interrupt an open booking — but do not lose the one showing:
+    // retry until the booking closes (first-visit guarantee).
+    setTimeout(maybeShowPromo15, 3000);
+    return;
+  }
+  // The dialog ships nested in the hidden sheet scrim; a modal inside a
+  // display:none ancestor never paints. Hoist it to <body> first.
+  if (dlg.parentElement !== document.body) document.body.append(dlg);
+  applyPromoLang(locale);
+  dlg.showModal();
+  const video = dlg.querySelector<HTMLVideoElement>('video');
+  if (video) {
+    // Browsers block audible autoplay: start muted, one obvious tap on
+    // Listen restarts the same language video with its voice.
+    video.muted = !promoSoundOn;
+    void video.play().catch(() => { /* poster remains */ });
+  }
+}
+
+function closePromo15(done: boolean): void {
+  const dlg = $('promo15') as HTMLDialogElement | null;
+  dlg?.querySelector<HTMLVideoElement>('video')?.pause();
+  if (dlg?.open) dlg.close();
+  if (done) {
+    try { sessionStorage.setItem(PROMO15_KEY + '_seen', '1'); } catch { /* ignore */ }
+  }
+}
+
+async function submitPromo15(): Promise<void> {
+  const input = $('promo15Email') as HTMLInputElement | null;
+  const consent = $('promo15Consent') as HTMLInputElement | null;
+  const err = $('promo15Err');
+  const email = input?.value.trim() ?? '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !consent?.checked) {
+    if (err) { err.textContent = PROMO15_TEXT[promoLang].error!; err.hidden = false; }
+    return;
+  }
+  try {
+    const res = await api.emailSignup(email, promoLang);
+    try {
+      localStorage.setItem(PROMO15_KEY + '_code', res.promoCode);
+      localStorage.setItem(PROMO15_KEY + '_done', '1');
+    } catch { /* ignore */ }
+    if (!S.email) S.email = email;
+    closePromo15(true);
+    toast(PROMO15_TEXT[promoLang].applied!, 'save');
+    await refreshQuote();
+    render();
+  } catch (e) {
+    if (err) {
+      err.textContent = translateError(locale, e instanceof ApiError ? e.code : undefined);
+      err.hidden = false;
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* navigation                                                          */
 /* ------------------------------------------------------------------ */
@@ -1242,27 +1542,40 @@ function visibleSteps(): string[] {
 
 function goTo(step: string): void {
   if (step === 'confirmation' && !bookingResult) return;
+  const order = visibleSteps();
+  const idx = order.indexOf(step);
+  slideDir = idx >= prevStepIdx ? 'fwd' : 'back';
+  prevStepIdx = Math.max(idx, 0);
   S.step = step as typeof S.step;
   saveDraft(S);
   render();
+  // One question per screen (Matt 2026-12-18 21:46): the next screen
+  // slides in, poof — never stacked completed cards.
   const dialog = $('bookingDialog') as HTMLDialogElement | null;
-  if (dialog?.open) { dialog.scrollTo({ top: 0, behavior: reduceMotion() ? 'instant' : 'smooth' }); return; }
+  if (dialog?.open) { dialog.scrollTop = 0; return; }
   const book = $('book');
   if (book) window.scrollTo({ top: book.offsetTop - 60, behavior: 'smooth' });
+}
+
+/** Auto-unroll: completing the frontier section opens the next one. */
+function advanceFrom(step: string): void {
+  if (S.step === step) void goNext();
 }
 
 let navigationBusy = false;
 /** What must be true to leave each step; shared by Continue and the step tabs. */
 const STEP_GUARDS: Record<string, () => boolean> = {
   service: () => !!S.serviceOptionId,
-  property: () => !!S.propertyType,
+  property: () =>
+    !!S.propertyType &&
+    (!['apartment', 'condo'].includes(S.propertyType) || !!S.propertySize),
   products: () => {
     const s = svc();
     return !s || s.productSupplyMode === 'NOT_APPLICABLE' || !!S.productSupplyOption;
   },
   frequency: () => !!S.frequency,
-  address: () => !!S.addressId,
-  slots: () => !!hold,
+  address: () => !!(S.addressId || S.addressPlaceId),
+  slots: () => !!S.slotStartAt,
   details: () =>
     !!($('nm') as HTMLInputElement)?.value.trim() &&
     /\S+@\S+\.\S{2,}/.test(($('em') as HTMLInputElement)?.value ?? ''),
@@ -1283,8 +1596,37 @@ async function goNext(): Promise<boolean> {
     toast(t('guard.' + S.step));
     return false;
   }
-  if (order[i + 1] === 'address' && !verified) { S.step = 'address'; saveDraft(S); location.assign('/login?returnTo=%2F%23book'); return false; }
   if (S.step === 'frequency' || S.step === 'address') await refreshQuote();
+  if (S.step === 'slots') {
+    // Tapping a time only selects it (Matt flow 2026-12-19): reserving —
+    // or the guest sign-in — happens here, on Continue, never on the tap.
+    if (!verified) {
+      toast(t('error.UNAUTHORIZED'));
+      saveDraft(S);
+      location.assign('/login?returnTo=%2F%23book');
+      return false;
+    }
+    if (!quote) await refreshQuote();
+    if (!quote || !S.slotStartAt) return false;
+    toast(t('hold.reserving'));
+    try {
+      const result = await api.createHold(
+        quote.id,
+        S.slotStartAt,
+        `hold:${quote.id}:${S.slotStartAt}`,
+      );
+      hold = result.hold;
+      startHoldTimer();
+    } catch (error) {
+      showError(error);
+      if (error instanceof ApiError && error.code === 'SLOT_UNAVAILABLE') {
+        S.slotStartAt = null;
+        saveDraft(S);
+        void loadSlots();
+      }
+      return false;
+    }
+  }
   if (S.step === 'details') {
     try {
       await persistBookingContact();
@@ -1297,7 +1639,7 @@ async function goNext(): Promise<boolean> {
   return true;
   } finally {
     navigationBusy = false;
-    buttons.forEach(button => { if (button.dataset.action === 'next') button.disabled = false; });
+    render(); // re-apply Continue guard state for the (new) step
   }
 }
 
@@ -1347,8 +1689,7 @@ function renderLiveBookingSummary(): void {
   if (service) {
     rows.push({
       icon: '01',
-      title: service.name[locale] ?? service.name.en,
-      detail: `${service.requiredStaffCount} ${service.requiredStaffCount === 1 ? t('service.cleaner') : t('service.cleaners')}`,
+      title: serviceDisplayName(service),
       step: 'service',
     });
   }
@@ -1371,7 +1712,7 @@ function renderLiveBookingSummary(): void {
       icon: '03',
       title: t(`frequency.${S.frequency}`),
       detail: S.productSupplyOption
-        ? (productOption(S.productSupplyOption)?.name[locale] ?? productOption(S.productSupplyOption)?.name.en ?? undefined)
+        ? (productOption(S.productSupplyOption) ? locName(productOption(S.productSupplyOption)!.name) : undefined)
         : undefined,
       step: service?.productSupplyMode === 'NOT_APPLICABLE' ? 'frequency' : 'products',
     });
@@ -1384,7 +1725,7 @@ function renderLiveBookingSummary(): void {
       icon: '+',
       title: t('addons.summary', { n: unitCount }),
       detail: extras
-        .map((item) => addOns.find((option) => option.id === item.id)?.name[locale] ?? '')
+        .map((item) => { const o = addOns.find((option) => option.id === item.id); return o ? locName(o.name) : ''; })
         .filter(Boolean)
         .join(' · '),
       step: 'frequency',
@@ -1515,48 +1856,138 @@ function renderBookingJourney(): void {
   };
   const selected = copy[S.step];
   if (selected) {
-    const [title, body] = selected[locale];
+    const [title, body] = selected[locale === 'fr' ? 'fr' : 'en'];
     if (label) label.textContent = title;
     if (context) context.textContent = body;
   }
 }
 
+
+/** One-line summary of what was chosen in a section (collapsed header). */
+function sectionSummary(step: string): string {
+  const s = svc();
+  switch (step) {
+    case 'service':
+      return s
+        ? serviceDisplayName(s) + (S.extraCleaner ? ` · + ${t('extra.summary')}` : '')
+        : '';
+    case 'property':
+      return [S.propertyType ? t('property.' + S.propertyType) : '', S.propertySize ?? '']
+        .filter(Boolean)
+        .join(' · ');
+    case 'products':
+      return S.productSupplyOption
+        ? t(S.productSupplyOption === 'CLIENT_SUPPLIED' ? 'products.client' : 'products.r2nette')
+        : '';
+    case 'frequency': {
+      const extras = selectedAddOns().reduce((n, a) => n + a.quantity, 0);
+      return [S.frequency ? t('frequency.' + S.frequency) : '', extras ? `+${extras}` : '']
+        .filter(Boolean)
+        .join(' · ');
+    }
+    case 'address':
+      return S.addressSummary ?? '';
+    case 'slots':
+      return S.slotStartAt ? `${formatSlotDate(S.slotStartAt, locale)} · ${formatSlotTime(S.slotStartAt, locale)}` : '';
+    case 'details':
+      return [S.name, S.email].filter(Boolean).join(' · ');
+    default:
+      return '';
+  }
+}
+
+/**
+ * Compact flow (Matt 2026-12-18): a completed section shrinks to one
+ * summary line with a check and a small chevron to reopen it. The current
+ * section stays open; reopening never loses a selection.
+ */
+function renderSectionSummaries(order: string[], currentIdx: number): void {
+  document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
+    const step = el.dataset.step ?? '';
+    const idx = order.indexOf(step);
+    const done = idx >= 0 && idx < currentIdx;
+    const collapsed = done && !expandedSections.has(step);
+    el.classList.toggle('collapsed', collapsed);
+    let bar = el.querySelector<HTMLElement>(':scope > .step-summary');
+    if (!done) {
+      bar?.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'step-summary';
+      el.prepend(bar);
+    }
+    const title = t('phase.' + step);
+    const summary = sectionSummary(step);
+    bar.innerHTML = `<span class="step-summary-check" aria-hidden="true">✓</span>
+      <span class="step-summary-text"><strong>${esc(title)}</strong>${summary ? ` <span>${esc(summary)}</span>` : ''}</span>
+      <button type="button" class="step-chevron" data-action="toggle-section" data-step="${esc(step)}"
+        aria-expanded="${!collapsed}" aria-label="${esc(collapsed ? t('section.edit') : t('section.collapse'))} — ${esc(title)}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+      </button>`;
+  });
+}
+
 function render(): void {
   renderBookingJourney();
   renderLiveBookingSummary();
-  document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
-    el.classList.toggle('on', el.dataset.step === S.step);
-  });
   renderStepTabs();
+  // Continuous flow: every unlocked section stays stacked on this one
+  // page — completed ones visible and editable, the current one lit,
+  // later ones not yet unrolled. Editing an earlier section never
+  // hides or loses the sections after it.
+  const order = visibleSteps();
+  const currentIdx = Math.max(0, order.indexOf(S.step));
+  const furthestIdx = order.reduce(
+    (max, step, i) => (STEPS.indexOf(step as (typeof STEPS)[number]) <= furthestStep ? i : max),
+    currentIdx,
+  );
+  void furthestIdx;
+  const shown = new Set<string>([S.step]);
+  document.querySelectorAll<HTMLElement>('.step').forEach((el) => {
+    const step = el.dataset.step ?? '';
+    el.classList.toggle('on', shown.has(step));
+    el.classList.toggle('current', step === S.step);
+    el.classList.toggle('done', shown.has(step) && order.indexOf(step) < currentIdx);
+  });
+  document.querySelectorAll('.step-summary').forEach((b) => b.remove());
+  const cur = document.querySelector<HTMLElement>(`.step[data-step="${S.step}"]`);
+  if (cur) { cur.classList.remove('slide-fwd', 'slide-back'); void cur.offsetWidth; cur.classList.add(slideDir === 'back' ? 'slide-back' : 'slide-fwd'); }
+  const hb = $('headerBack') as HTMLButtonElement | null;
+  if (hb) hb.hidden = currentIdx === 0 || S.step === 'confirmation';
 
   const stickyNext = document.querySelector<HTMLButtonElement>('#sticky .btn-primary');
   if (stickyNext) {
     stickyNext.dataset.action = S.step === 'checkout' ? 'confirm' : 'next';
     stickyNext.textContent = t(S.step === 'checkout' ? 'checkout.confirm' : 'common.continue');
-    stickyNext.disabled = S.step === 'checkout';
+    const guard = STEP_GUARDS[S.step];
+    stickyNext.disabled =
+      S.step === 'checkout' || (S.step !== 'details' && guard ? !guard() : false);
     stickyNext.hidden = S.step === 'confirmation';
   }
   const nav = $('nav');
-  if (nav) {
-    nav.style.display = ['service', 'welcome', 'confirmation', 'checkout'].includes(S.step)
-      ? 'none'
-      : 'flex';
-  }
+  const dialogOpen = ($('bookingDialog') as HTMLDialogElement | null)?.open === true;
+  // One Continue only: the sticky footer inside the dialog. The legacy
+  // #nav dock never shows alongside it (double Continue, proof 22:58).
+  if (nav) nav.style.display = 'none';
   const back = $('backBtn');
-  if (back) back.style.display = visibleSteps().indexOf(S.step) === 0 ? 'none' : 'inline-flex';
+  if (back) back.style.display = 'none';
+  void dialogOpen;
 
-  if (S.step === 'property') renderProperty();
-  if (S.step === 'products') renderProducts();
-  if (S.step === 'frequency') {
+  if (shown.has('service')) renderFamilies();
+  if (shown.has('property')) renderProperty();
+  if (shown.has('products')) renderProducts();
+  if (shown.has('frequency')) {
     renderFrequency();
     renderAddOns();
   }
-  if (S.step === 'address') renderAddress();
+  if (shown.has('address')) renderAddress();
   if (S.step === 'slots') {
     renderDays();
     void loadSlots();
   }
-  if (S.step === 'details') renderDetails();
+  if (shown.has('details')) renderDetails();
   if (S.step === 'checkout') void renderCheckout();
 }
 
@@ -1606,15 +2037,26 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   },
 
   'scroll-book': () => { openBooking(); },
-  'close-booking': () => { ($('bookingDialog') as HTMLDialogElement)?.close(); },
+  'close-booking': () => {
+    ($('bookingDialog') as HTMLDialogElement)?.close();
+    document.querySelector<HTMLElement>('.help-fab')?.style.removeProperty('display');
+    const sticky = $('sticky');
+    if (sticky) sticky.hidden = true;
+    const nav = $('nav');
+    if (nav) nav.style.display = 'none';
+    syncDock();
+  },
 
-  'pick-family': (el) => {
+  'pick-family': async (el) => {
     const id = el.dataset.family;
     if (!id) return;
     const stacked = stackedQuery.matches;
 
-    // Narrow screens: tapping the open card closes it (the choice is kept).
-    if (stacked && openId() === id) {
+    // Narrow screens: tapping the open card closes it (the choice is
+    // kept) — unless the chosen service is from another family: then
+    // this tap is a Basic↔Deep switch and must reprice (live re-proof
+    // 2026-12-19 07:30: Deep tap swallowed, Basic total stayed).
+    if (shouldCloseOpenFamily(stacked, openId(), id, svc())) {
       openFamilyId = null;
       renderFamilies();
       return;
@@ -1623,11 +2065,23 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     openFamilyId = id;
     S.familyId = id;
 
-    if (svc() && svc()!.categoryId !== S.familyId) {
-      S.serviceOptionId = null;
+    const match = familySwitchTarget(services, svc(), id);
+    if (svc() && svc()!.categoryId !== id) {
+      // Switching Basic↔Deep reprices immediately at the same duration,
+      // with no duration tap. Clear the old quote first so the footer
+      // never shows the previous family's total while repricing.
+      S.serviceOptionId = match?.id ?? null;
+      S.slotStartAt = null;
+      hold = null;
+      selectedDay = null;
+      quote = null;
+      saveDraft(S);
+      renderLedger();
     }
 
     renderFamilies();
+    render();
+    if (match) await refreshQuote();
 
     if (stacked) {
       // Bring the card and its options into view, whatever card was tapped.
@@ -1644,9 +2098,9 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   if (S.serviceOptionId !== nextServiceId) {
     quote = null;
     S.serviceOptionId = nextServiceId;
-    S.productSupplyOption = null;
-    S.addressId = null;
-    S.addressSummary = null;
+    // Keep products/address already chosen: reopening Clean to change
+    // duration/service must never lose selections, and the quote must
+    // recalculate immediately after Accept/Decline (proof 2026-12-18).
     S.slotStartAt = null;
     hold = null;
     selectedDay = null;
@@ -1654,6 +2108,8 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
   const service = svc();
   if (!service) return;
+  S.familyId = service.categoryId;
+  openFamilyId = service.categoryId;
 
   /*
    * A newly selected service starts as a one-time cleaning when that
@@ -1687,11 +2143,47 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
   await refreshQuote();
 
   openBooking();
+  // Coordinated pop-up for the exact service + duration just clicked.
+  if (service.categoryId === 'cat_basic' || service.categoryId === 'cat_deep') {
+    await askExtraEmployee(service);
+    await refreshQuote();
+    if (selectedDay) void loadSlots();
+  }
   goTo('property');
 },
 
+  'promo15-submit': () => { void submitPromo15(); },
+  'promo15-close': () => { closePromo15(true); },
+  'promo15-lang': (el) => { const l = el.dataset.lang as PromoLang; applyPromoLang(l); locale = l; persistLocale(locale); applyLocale(); },
+  'promo15-sound': () => {
+    promoSoundOn = !promoSoundOn;
+    const video = $('promo15Video') as HTMLVideoElement | null;
+    if (video) {
+      video.muted = !promoSoundOn;
+      if (promoSoundOn) video.currentTime = 0;
+      void video.play().catch(() => { /* poster remains */ });
+    }
+    applyPromoLang(promoLang);
+  },
+
+  'pick-payment': (el) => {
+    paymentChoice = el.dataset.payment === 'interac' ? 'interac' : 'card';
+    if (S.step === 'checkout') void renderCheckout();
+  },
+
+  'toggle-section': (el) => {
+    const step = el.dataset.step!;
+    if (expandedSections.has(step)) expandedSections.delete(step);
+    else expandedSections.add(step);
+    render();
+  },
+
+  'extra-accept': () => { settleExtraPopup(true); },
+  'extra-decline': () => { settleExtraPopup(false); },
+
   'close-sheet': () => {
-    closeSheet();
+    if (extraPopupResolve) settleExtraPopup(false);
+    else closeSheet();
   },
 
   goto: (el) => {
@@ -1716,6 +2208,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     S.serviceOptionId = usual.serviceOptionId;
     S.frequency = usual.frequency;
     S.addressId = usual.addressId;
+    S.addressPlaceId = null;
     S.addressSummary = usual.addressSummary;
     S.productSupplyOption =
       S.productSupplyOption ?? 'CLIENT_SUPPLIED';
@@ -1756,21 +2249,23 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
       }
       if (next === 'commercial') S.isShortTermRental = false;
     }
-    renderProperty();
     saveDraft(S);
+    render();
   },
 
   'pick-rental': (el) => {
     S.isShortTermRental = el.dataset.rental === 'true';
-    renderProperty();
     saveDraft(S);
+    render();
   },
 
   'pick-size': (el) => {
     S.propertySize = el.dataset.size!;
 
-    renderProperty();
     saveDraft(S);
+    // No auto-advance (Matt flow): total + Continue stay visible, the
+    // client taps Continue when ready.
+    render();
   },
 
   'pick-product': (el) => {
@@ -1780,6 +2275,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     saveDraft(S);
 
     void refreshQuote();
+    advanceFrom('products');
   },
 
   'pick-freq': async (el) => {
@@ -1837,16 +2333,19 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     )!;
 
     S.addressId = address.id;
+    S.addressPlaceId = null;
     S.addressSummary = address.formattedAddress;
 
     saveDraft(S);
     renderAddress();
 
     await refreshQuote();
+    advanceFrom('address');
   },
 
   'clear-address': () => {
     S.addressId = null;
+    S.addressPlaceId = null;
     S.addressSummary = null;
 
     saveDraft(S);
@@ -1870,12 +2369,14 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
       addrSession = null;
       S.addressId = result.address.id;
+      S.addressPlaceId = result.address.id ? null : (result.address.placeId ?? el.dataset.place!);
       S.addressSummary = result.address.formattedAddress;
 
       saveDraft(S);
       renderAddress();
 
       await refreshQuote();
+      advanceFrom('address');
     } catch (error) {
       showError(error);
     }
@@ -1889,40 +2390,13 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     void loadSlots();
   },
 
-  'pick-slot': async (el) => {
+  'pick-slot': (el) => {
+    // Select only: enable Continue; reserving/sign-in happens on Continue.
     S.slotStartAt = el.dataset.slot!;
-
     saveDraft(S);
-
-    if (!quote) {
-      await refreshQuote();
-    }
-
-    if (!quote) return;
-
-    toast(t('hold.reserving'));
-
-    try {
-      const result = await api.createHold(
-        quote.id,
-        S.slotStartAt,
-        `hold:${quote.id}:${S.slotStartAt}`,
-      );
-
-      hold = result.hold;
-
-      startHoldTimer();
-      goTo('details');
-    } catch (error) {
-      showError(error);
-
-      if (
-        error instanceof ApiError &&
-        error.code === 'SLOT_UNAVAILABLE'
-      ) {
-        void loadSlots();
-      }
-    }
+    document.querySelectorAll<HTMLElement>('[data-action="pick-slot"]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.slot === S.slotStartAt)));
+    render();
   },
 
   'back-to-slots': () => {
@@ -2007,7 +2481,7 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
     if (helpAction === 'usual') {
       if (ctx?.usualClean) {
-        void ACTIONS['book-again'](el);
+        void ACTIONS['book-again']!(el);
       } else {
         goTo('service');
       }
@@ -2050,6 +2524,10 @@ function installDelegation(): void {
       console.error('[action]', el.dataset.action, err);
       toast(t('error.GENERIC'));
     }
+  });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target as HTMLInputElement;
   });
 
   document.addEventListener('input', (e) => {
@@ -2113,10 +2591,20 @@ async function onAddressType(value: string): Promise<void> {
 
 export async function boot(): Promise<void> {
   installErrorBoundary();
+  // Floating help pill + cookie tab fade out while scrolling so they never
+  // sit on a heading or CTA; they return when scrolling rests.
+  let scrollRest: ReturnType<typeof setTimeout> | null = null;
+  addEventListener('scroll', () => {
+    document.body.classList.add('is-scrolling');
+    if (scrollRest) clearTimeout(scrollRest);
+    scrollRest = setTimeout(() => document.body.classList.remove('is-scrolling'), 650);
+  }, { passive: true });
   installDelegation();
   setupInstallExperience();
   setBoot('BOOTING');
   applyLocale();
+  // The first-service products pop-up must not depend on the catalogue loading.
+  setTimeout(maybeShowPromo15, 2500);
 
   try {
     await api.health();
@@ -2137,6 +2625,19 @@ export async function boot(): Promise<void> {
   }
 
   try { ctx = await api.context(); verified = true; } catch { ctx = null; verified = false; }
+  // Incoherent draft (advanced step or selections but no valid service,
+  // e.g. left by an older build): a new visitor starts at step 1 Service,
+  // never mid-flow at Address with stale chips (proof 22:58).
+  if (!S.serviceOptionId || !services.some((x) => x.id === S.serviceOptionId)) {
+    if (S.step !== 'service' || S.propertyType || S.frequency) {
+      Object.assign(S, { ...emptyDraft });
+      S.familyId = undefined;
+      saveDraft(S);
+    }
+    S.serviceOptionId = null;
+  } else if (!S.familyId) {
+    S.familyId = svc()?.categoryId;
+  }
   renderFamilies();
 
   const deep = new URLSearchParams(location.search).get('service');
@@ -2150,6 +2651,7 @@ export async function boot(): Promise<void> {
   }
 
   render();
+  void refreshQuote();
   setBoot('READY');
   // Non-essential: never blocks first paint.
   void loadPromotions();
@@ -2166,9 +2668,18 @@ function openBooking(): void {
   if (book) $('bookingMount')?.append(book);
   const sticky = $('sticky');
   if (sticky) dialog.append(sticky);
+  // Every Book tap opens at step 1 Service (Matt 2026-12-18; proof 23:29
+  // resumed at step 5 Address blank after reload). Selections are kept,
+  // the address is never persisted, and the total is priced on open.
+  if (S.step !== 'confirmation') S.step = 'service';
   if (!dialog.open) dialog.showModal();
-  if (!verified && ['address','slots','details','checkout','confirmation'].includes(S.step)) {
-    S.step = 'frequency'; render();
+  render();
+  void refreshQuote();
+  renderLedger();
+  document.querySelector<HTMLElement>('.help-fab')?.style.setProperty('display', 'none');
+  renderLedger();
+  if (!verified && ['details','checkout','confirmation'].includes(S.step)) {
+    S.step = 'address'; render();
   }
 }
 async function loadPublicProfiles(): Promise<void> {

@@ -1,47 +1,39 @@
-import { dollars } from '../domain/money.js';
+import { dollars, percent } from '../domain/money.js';
 import { PromotionFamily, PromotionType, type Promotion } from '../domain/types.js';
 
 /**
- * The two new-customer offers share the NEW_CUSTOMER family, which carries a
- * lifetime limit of 1 per customer. Redeeming the $15 Basic offer makes the
- * $20 Deep offer ineligible forever, and vice versa.
+ * First-service offer (Matt 2026-12-19 06:23, correcting his earlier note):
+ * NO $15 and NO 15% signup discount. The only signup/first-service offer is
+ * a $12 credit toward cleaning products — on the first service R2NETTE
+ * supplies the products. $12 + GST/QST = $13.80 value, taxes included.
+ * Once per customer, ever; never a discount on the cleaning itself.
  */
+export const FIRST_PRODUCTS_CREDIT_CENTS = dollars(12);
+/** $12.00 + 5% GST + 9.975% QST = $13.797 -> $13.80 taxes included. */
+export const FIRST_PRODUCTS_CREDIT_VALUE_WITH_TAX_CENTS = 1380;
 export const PROMOTIONS: Promotion[] = [
   {
-    id: 'promo_new_basic',
-    code: 'NEW_CUSTOMER_BASIC',
-    name: { en: 'New customer — $15 off Basic', fr: 'Nouveau client — 15 $ de rabais' },
+    id: 'promo_first_products_12',
+    code: 'BIENVENUE12',
+    name: {
+      en: 'First service — cleaning products supplied ($12 credit, $13.80 value taxes included)',
+      fr: 'Premier service — produits de nettoyage fournis (crédit de 12 $, valeur de 13,80 $ taxes incluses)',
+    },
     type: PromotionType.FIXED,
-    amountCents: dollars(15),
+    amountCents: FIRST_PRODUCTS_CREDIT_CENTS,
     rate: null,
     family: PromotionFamily.NEW_CUSTOMER,
     lifetimeMaxUsagePerCustomer: 1,
     firstBookingOnly: true,
-    eligibleCategoryIds: ['cat_basic'],
+    eligibleCategoryIds: null,
     eligibleServiceIds: null,
     minimumSpendCents: null,
     stackable: false,
+    appliesToProducts: true,
     active: true,
     ownerReviewRequired: false,
-    description: '$15 off the first eligible Basic cleaning.',
-  },
-  {
-    id: 'promo_new_deep',
-    code: 'NEW_CUSTOMER_DEEP',
-    name: { en: 'New customer — $20 off Deep', fr: 'Nouveau client — 20 $ de rabais' },
-    type: PromotionType.FIXED,
-    amountCents: dollars(20),
-    rate: null,
-    family: PromotionFamily.NEW_CUSTOMER,
-    lifetimeMaxUsagePerCustomer: 1,
-    firstBookingOnly: true,
-    eligibleCategoryIds: ['cat_deep'],
-    eligibleServiceIds: null,
-    minimumSpendCents: null,
-    stackable: false,
-    active: true,
-    ownerReviewRequired: false,
-    description: '$20 off the first eligible Deep cleaning.',
+    description:
+      'On the first service R2NETTE supplies the cleaning products: $12 credit toward the products line ($13.80 value with GST/QST). Once per customer. No discount on the cleaning service.',
   },
   {
     id: 'promo_legacy_vip',

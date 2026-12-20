@@ -19,7 +19,7 @@ import {
 import { BUSINESS_CONFIG, FREQUENCY_RULES, TAX_RULES, TRANSPORTATION_RULE } from '../data/config.js';
 import { getAddOn, getService, PRODUCT_OPTIONS } from '../data/catalogue.js';
 import { PROMOTIONS } from '../data/promotions.js';
-import { GUEST, resolveDiscount, type CustomerEligibility } from './discounts.js';
+import { GUEST, resolveDiscount, resolveProductsCredit, type CustomerEligibility } from './discounts.js';
 import { calculateTax } from './tax.js';
 
 /**
@@ -50,9 +50,33 @@ export interface QuoteRequest {
   productSupplyOption?: ProductSupplyType | null;
   transport?: { distanceKm: number } | null;
   addOns?: { id: string; quantity: number }[];
+  /** Add a second employee: Basic +$35/hour, Deep +$45/hour, max 2 total. */
+  extraCleaner?: boolean;
   promotionCode?: string | null;
   eligibility?: CustomerEligibility;
   now?: Date;
+}
+
+/** Owner pricing decision 2026-12-18: second employee Basic +$35/h, Deep +$45/h. */
+export const EXTRA_CLEANER_RATE_CENTS = 3500;
+export const EXTRA_CLEANER_DEEP_RATE_CENTS = 4500;
+export function extraCleanerRateCents(categoryId: string): number {
+  return categoryId === 'cat_deep' ? EXTRA_CLEANER_DEEP_RATE_CENTS : EXTRA_CLEANER_RATE_CENTS;
+}
+
+/**
+ * Staff a booking consumes. Basic/Deep base = 1 femme de ménage at the
+ * inscribed duration price; the optional extra makes 2 (the maximum).
+ * Other services keep their catalogue crew.
+ */
+export function effectiveStaffCount(
+  service: { categoryId: string; requiredStaffCount: number },
+  extraCleaner: boolean,
+): number {
+  if (service.categoryId === 'cat_basic' || service.categoryId === 'cat_deep') {
+    return extraCleaner ? 2 : 1;
+  }
+  return service.requiredStaffCount;
 }
 
 export interface EngineTables {
@@ -126,6 +150,17 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     }
   }
 
+  const extraCleaner = request.extraCleaner === true;
+  const isCleaningFamily = service.categoryId === 'cat_basic' || service.categoryId === 'cat_deep';
+  if (extraCleaner && !isCleaningFamily) {
+    throw new ValidationError('extra cleaner is only available on Basic/Deep cleaning');
+  }
+  const durationHours = (service.appointmentDurationMinutes ?? 0) / 60;
+  if (extraCleaner && (!Number.isInteger(durationHours) || durationHours < 1)) {
+    throw new ValidationError('extra cleaner needs a whole-hour duration');
+  }
+  const staffCount = effectiveStaffCount(service, extraCleaner);
+
   /* ---------------- service + discount ---------------- */
 
   const baseServiceCents = service.basePriceCents;
@@ -144,6 +179,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     frequencyRule,
     promotions: activePromotions,
     eligibility,
+    couponCode: request.promotionCode,
     isFirstVisit: true,
   });
 
@@ -159,6 +195,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
         frequencyRule,
         promotions: activePromotions,
         eligibility,
+        couponCode: request.promotionCode,
         isFirstVisit: false,
       })
     : null;
@@ -195,14 +232,13 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     taxable: service.taxable,
     discountEligible: true,
     meta: {
-      requiredStaffCount: service.requiredStaffCount,
+      requiredStaffCount: staffCount,
       appointmentDurationMinutes: service.appointmentDurationMinutes,
-      labourMinutes: service.labourMinutes,
+      labourMinutes: (service.appointmentDurationMinutes ?? 0) * staffCount,
     },
   });
 
-  if (firstVisitResolution.winner) {
-    const w = firstVisitResolution.winner;
+  for (const w of firstVisitResolution.appliedCandidates) {
     const isFrequency = w.source.endsWith('_FREQUENCY');
     lines.push({
       type: isFrequency ? QuoteLineType.FREQUENCY_DISCOUNT : QuoteLineType.PROMOTION_DISCOUNT,
@@ -217,8 +253,27 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     });
   }
 
-  // Products — per visit, never discounted.
+  // Second employee: Basic +$35/h, Deep +$45/h x duration, taxable, never discounted
+  // (promotions apply to the base cleaning only, existing rule).
+  if (extraCleaner) {
+    lines.push({
+      type: QuoteLineType.ADD_ON,
+      code: 'extra-cleaner',
+      description: `Second employee — $${extraCleanerRateCents(service.categoryId) / 100}/hour × ${durationHours} h`,
+      quantity: durationHours,
+      unitAmountCents: extraCleanerRateCents(service.categoryId),
+      subtotalCents: extraCleanerRateCents(service.categoryId) * durationHours,
+      taxable: true,
+      discountEligible: false,
+      meta: { rateCentsPerHour: extraCleanerRateCents(service.categoryId), hours: durationHours },
+    });
+  }
+
+  // Products — per visit. First service: R2NETTE supplies the products with
+  // a $12 credit toward this line ($13.80 value with GST/QST, Matt
+  // 2026-12-19 06:23). No $15 / 15% discount on the cleaning itself.
   let productOption = null;
+  let productsCredit = { promotion: null as Promotion | null, amountCents: 0, provisional: false };
   if (productSelection) {
     productOption = PRODUCT_OPTIONS[productSelection];
     lines.push({
@@ -232,6 +287,26 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
       discountEligible: false,
       meta: { jobSheetLabel: productOption.jobSheetLabel },
     });
+    productsCredit = resolveProductsCredit({
+      service,
+      promotions: activePromotions,
+      eligibility,
+      productChargeCents: productOption.amountCents,
+      couponCode: request.promotionCode,
+    });
+    if (productsCredit.promotion && productsCredit.amountCents > 0) {
+      lines.push({
+        type: QuoteLineType.PROMOTION_DISCOUNT,
+        code: productsCredit.promotion.code,
+        description: productsCredit.promotion.name.en,
+        quantity: 1,
+        unitAmountCents: -productsCredit.amountCents,
+        subtotalCents: -productsCredit.amountCents,
+        taxable: productOption.taxable,
+        discountEligible: false,
+        meta: { appliedTo: 'cleaning products', valueWithTaxCents: 1380 },
+      });
+    }
   }
 
   // Transportation — ONE per visit even with two cleaners. Taxable.
@@ -306,7 +381,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
   const grandTotalCents = subtotalBeforeTaxCents + taxResult.taxTotalCents;
 
   const warningCodes: WarningCode[] = [];
-  if (firstVisitResolution.provisional) {
+  if (firstVisitResolution.provisional || productsCredit.provisional) {
     warningCodes.push(WarningCode.NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED);
   }
   if (service.migrationReviewNote) {
@@ -323,13 +398,26 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
       : null,
     transportation: transportSnapshot,
     addOns: addOnSnapshot,
-    promotionApplied: firstVisitResolution.appliedPromotion
+    extraCleaner: extraCleaner
       ? {
-          id: firstVisitResolution.appliedPromotion.id,
-          code: firstVisitResolution.appliedPromotion.code,
-          amountCents: firstVisitResolution.discountCents,
+          hours: durationHours,
+          rateCentsPerHour: extraCleanerRateCents(service.categoryId),
+          amountCents: extraCleanerRateCents(service.categoryId) * durationHours,
         }
       : null,
+    promotionApplied: productsCredit.promotion
+      ? {
+          id: productsCredit.promotion.id,
+          code: productsCredit.promotion.code,
+          amountCents: productsCredit.amountCents,
+        }
+      : firstVisitResolution.appliedPromotion
+        ? {
+            id: firstVisitResolution.appliedPromotion.id,
+            code: firstVisitResolution.appliedPromotion.code,
+            amountCents: firstVisitResolution.promotionDiscountCents,
+          }
+        : null,
     taxRates: tables.taxRules
       .filter((r) => r.active)
       .map((r) => ({ code: r.code, rate: r.rate, compounding: r.compounding })),
@@ -347,9 +435,9 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
 
     serviceOptionId: service.id,
     serviceName: service.name.en,
-    requiredStaffCount: service.requiredStaffCount,
+    requiredStaffCount: staffCount,
     appointmentDurationMinutes: service.appointmentDurationMinutes,
-    labourMinutes: service.labourMinutes,
+    labourMinutes: (service.appointmentDurationMinutes ?? 0) * staffCount,
 
     frequency: request.frequency,
     recurrence: isRecurring
@@ -368,7 +456,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     taxTotalCents: taxResult.taxTotalCents,
     grandTotalCents,
 
-    firstVisit: toVisitPricing(firstVisitResolution, firstVisitResolution.provisional),
+    firstVisit: toVisitPricing(firstVisitResolution, firstVisitResolution.provisional || productsCredit.provisional),
     // Always present for recurring quotes, even when identical to firstVisit.
     subsequentVisitPricingPreview: subsequentResolution
       ? toVisitPricing(subsequentResolution, false)

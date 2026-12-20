@@ -113,6 +113,21 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 const text = (v: unknown, max = 254): string | null =>
   typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null;
 
+function configuredIssuer(env: Record<string, string | undefined>): string | undefined {
+  const baseUrl = env.TAKATAK_SUPABASE_URL?.trim().replace(/\/+$/, '');
+  if (!baseUrl) return undefined;
+  const issuer = `${baseUrl}/auth/v1`;
+  try {
+    const url = new URL(issuer);
+    const localStub = env.NODE_ENV !== 'production' && url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !localStub)) return undefined;
+    return issuer;
+  } catch {
+    return undefined;
+  }
+}
+
 export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
   private readonly issuer?: string;
   private readonly clientId?: string;
@@ -123,22 +138,13 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
     env: Record<string, string | undefined> = process.env,
     private readonly fetcher: typeof fetch = fetch,
   ) {
-    const url = env.TAKATAK_SUPABASE_URL?.trim().replace(/\/+$/, '');
-    this.issuer = url ? `${url}/auth/v1` : undefined;
+    this.issuer = configuredIssuer(env);
     this.clientId = env.TAKATAK_OAUTH_CLIENT_ID?.trim() || undefined;
     this.anonKey = env.TAKATAK_SUPABASE_ANON_KEY?.trim() || undefined;
   }
 
   get configured(): boolean {
-    if (!this.issuer || !this.clientId) return false;
-    try {
-      const url = new URL(this.issuer);
-      // https everywhere; plain http only for a hub stub on this machine.
-      const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
-      return !url.username && !url.password && !url.search && !url.hash && (url.protocol === 'https:' || local);
-    } catch {
-      return false;
-    }
+    return Boolean(this.issuer && this.clientId);
   }
 
   get googleConfigured(): boolean {
@@ -353,14 +359,12 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
   }
 
   /** Discovery endpoints must use the exact issuer origin and the expected transport. */
-  private sameHost(value: unknown): string | null {
+  private sameOrigin(value: unknown): string | null {
     if (typeof value !== 'string') return null;
     try {
       const url = new URL(value);
       const issuerUrl = new URL(this.issuer!);
-      const local = issuerUrl.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(issuerUrl.hostname);
-      const expectedProtocol = local ? 'http:' : 'https:';
-      return url.protocol === expectedProtocol && url.origin === issuerUrl.origin && !url.username && !url.password && !url.hash
+      return url.protocol === issuerUrl.protocol && url.origin === issuerUrl.origin && !url.username && !url.password && !url.hash
         ? url.toString()
         : null;
     } catch {
@@ -389,9 +393,9 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
 
     const doc = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!doc || doc.issuer !== this.issuer) this.unavailable();
-    const authorizationEndpoint = this.sameHost(doc.authorization_endpoint);
-    const tokenEndpoint = this.sameHost(doc.token_endpoint);
-    const userinfoEndpoint = this.sameHost(doc.userinfo_endpoint);
+    const authorizationEndpoint = this.sameOrigin(doc.authorization_endpoint);
+    const tokenEndpoint = this.sameOrigin(doc.token_endpoint);
+    const userinfoEndpoint = this.sameOrigin(doc.userinfo_endpoint);
     if (!authorizationEndpoint || !tokenEndpoint || !userinfoEndpoint) this.unavailable();
 
     const value: Discovery = {

@@ -60,7 +60,7 @@ export type PaymentPolicyType = (typeof PaymentPolicyType)[keyof typeof PaymentP
 export const PromotionType = { FIXED: 'FIXED', PERCENT: 'PERCENT' } as const;
 export type PromotionType = (typeof PromotionType)[keyof typeof PromotionType];
 
-export const PromotionFamily = { NEW_CUSTOMER: 'NEW_CUSTOMER' } as const;
+export const PromotionFamily = { NEW_CUSTOMER: 'NEW_CUSTOMER', EMAIL_SIGNUP: 'EMAIL_SIGNUP' } as const;
 export type PromotionFamily = (typeof PromotionFamily)[keyof typeof PromotionFamily];
 
 export const DiscountStackingPolicy = {
@@ -227,6 +227,10 @@ export interface Promotion {
   eligibleServiceIds: string[] | null;
   minimumSpendCents: Cents | null;
   stackable: boolean;
+  /** Only eligible when the customer presents this promotion's code. */
+  requiresCode?: boolean;
+  /** Credit applies to the cleaning-products line only, never the service. */
+  appliesToProducts?: boolean;
   active: boolean;
   ownerReviewRequired: boolean;
   description: string;
@@ -339,6 +343,8 @@ export interface QuoteSnapshot {
     quantity: number;
   } | null;
   addOns: { id: string; unitAmountCents: Cents; quantity: number }[];
+  /** Optional extra cleaner (+$35/hour, max 2 total). Null when not chosen. */
+  extraCleaner: { hours: number; rateCentsPerHour: Cents; amountCents: Cents } | null;
   promotionApplied: { id: string; code: string; amountCents: Cents } | null;
   taxRates: { code: string; rate: MicroPercent; compounding: TaxCompounding }[];
   grandTotalCents: Cents;
