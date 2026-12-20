@@ -674,15 +674,34 @@ describe('integration status', () => {
     expect(stripe.blocks).toMatch(/Apple Pay/);
   });
 
-  it('reports CONNECTED only when every required variable is present', () => {
-    const partial = integrationStatus({ TWILIO_ACCOUNT_SID: 'x', TWILIO_AUTH_TOKEN: 'y' });
-    expect(partial.find((s) => s.key === 'takatak_auth')!.status).toBe('NOT_CONFIGURED');
-
-    const full = integrationStatus({
+  it('reports TAKATAK Auth connected only when the email/Google consent flow is fully configured', () => {
+    const base = {
       TAKATAK_SUPABASE_URL: 'https://project.supabase.co',
       TAKATAK_SUPABASE_ANON_KEY: 'anon-key',
+    };
+    const noClientId = integrationStatus({ ...base, FIELD_ENCRYPTION_KEY: 'x'.repeat(32) });
+    const missingClient = noClientId.find((s) => s.key === 'takatak_auth')!;
+    expect(missingClient.status).toBe('NOT_CONFIGURED');
+    expect(missingClient.missingEnv).toContain('TAKATAK_OAUTH_CLIENT_ID');
+
+    const shortKey = integrationStatus({
+      ...base,
+      TAKATAK_OAUTH_CLIENT_ID: 'r2nette-client',
+      FIELD_ENCRYPTION_KEY: 'too-short',
     });
-    expect(full.find((s) => s.key === 'takatak_auth')!.status).toBe('CONNECTED');
+    const missingEncryption = shortKey.find((s) => s.key === 'takatak_auth')!;
+    expect(missingEncryption.status).toBe('NOT_CONFIGURED');
+    expect(missingEncryption.missingEnv).toContain('FIELD_ENCRYPTION_KEY');
+
+    const full = integrationStatus({
+      ...base,
+      TAKATAK_OAUTH_CLIENT_ID: 'r2nette-client',
+      FIELD_ENCRYPTION_KEY: 'x'.repeat(32),
+    });
+    const takatak = full.find((s) => s.key === 'takatak_auth')!;
+    expect(takatak.status).toBe('CONNECTED');
+    expect(takatak.label).toBe('TAKATAK Auth (email code + Google)');
+    expect(takatak.blocks).toMatch(/SMS\/phone login is disabled/);
   });
 
   it('treats a blank string as missing', () => {

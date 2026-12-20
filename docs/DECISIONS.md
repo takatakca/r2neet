@@ -51,3 +51,7 @@ Snapshot: 2026-10-16. This documents existing repository policy and decisions, n
 
 References: `BRAND.md`, `RUN.md`, `docs/TAKATAK_INTEGRATION.md`, `docs/reservation-system/`, `docs/deployment/contabo-runbook.md`, [production readiness issue #25](https://github.com/takatakca/r2neet/issues/25).
 
+
+## 2026-12-14 — clarification of decision 21 (no authentication-scope change)
+
+The 2026-11-12 owner order “email code and Google only” disables phone-number/SMS sign-in on R2NETTE. It does not decide whether the TAKATAK OAuth phone profile claim is required by the consented identity handoff. The current OAuth scope remains openid email profile phone; no scope was changed in this continuation. The phone claim is a data/consent scope, not a phone-login method and not SMS/Twilio activation. Keep the current scope unchanged until the owner decision is explicit.

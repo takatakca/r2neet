@@ -1,5 +1,12 @@
 # R2NETTE — Agent handoff
 
+## 20 décembre 2026 — Codex / TAKATAK — Relève #79
+
+- `main 47f4939b` ne reprend pas la validation de découverte de #79. La branche intègre cette base et conserve les deux journaux d’origine ainsi que les contrôles d’émetteur et de même origine.
+- La recette locale reproduit l’acceptation d’un issuer HTTP loopback sous `NODE_ENV=production` dans l’ancien code de #79. Le correctif refuse cette configuration avant toute requête au hub. HTTPS en production et HTTP loopback en développement réussissent avec des réponses simulées.
+- À 17 h 43 UTC, la découverte publique Supabase de l’émetteur documenté répond 200 JSON, avec l’issuer exact et les trois endpoints HTTPS de même origine. Le JWKS Supabase et le JWKS MIMT public répondent 200. L’accès à la configuration du client R2NETTE, les URI de retour réellement enregistrées, les clés actives du runtime et le parcours connecté restent à vérifier séparément.
+- Périmètre de cette passe limité à la branche #79. CI du nouveau commit à relever après envoi. Aucune modification de la configuration Auth, connexion, échange de jeton réel, courriel, SMS ou livraison en production.
+
 ## 2026-12-12 — Claude (Anthropic): PR #75, booking readiness, sync go/no-go
 
 **PR and CI.** [PR #75](https://github.com/takatakca/r2neet/pull/75) (`claude/hopeful-clarke-xvwac3`) is open against `main` `6754a73`. CI [48911226350](https://github.com/takatakca/r2neet/actions/runs/48911226350) on merge commit `db9c7c3` passed all five jobs (typecheck and build, tests, safety invariants, container, CI). Local full suite on the merged tree with PostgreSQL 16: 45 files, 972 tests, 0 skipped. The earlier « 370 skipped » was only a missing `TEST_DATABASE_URL`/`PRISMA_DATABASE_URL`; CI always sets them.
@@ -83,6 +90,16 @@ Last recorded known-good production release remains `6754a73b4c16798edacd9189767
 3. Pop-up d'inscription avec rabais nouveau client : absente. L'offre existe en carte d'accueil (`promoCard`, montant tiré du moteur de promotions, jamais saisi) → décision UX de Matt.
 4. Inchangés : #73 créneaux, #74 Stripe live, Meta, sauvegardes hors site et alertes, synchro TAKATAK (propriétaire ou fournisseurs).
 5. PR #75, #76, #78 et #79 attendent Matt ; #76 et #78 décrivent une panne aujourd'hui résolue.
+
+## 2026-12-14 — GPT-6 (ChatGPT) — TAKATAK Auth continuation
+
+- **Current production verdict: NO-GO.** Fresh read-only public GETs at 07:11 EST: r2nette.ca, www.r2nette.ca, /healthz, /readyz, /api/v1/health returned HTTP 503. TAKATAK V1 public health/live/ready/version and MIMT JWKS endpoints returned HTTP 503. The legacy backend returned liveness ok, readiness ready, and served SHA 8e3614626d847e720c0c62a0ae9291486c0f844c, 43 commits behind backend main 02bb7debd52a7983688f2b7b125d50827a2f2f83.
+- **PR #79 active branch:** fix/auth-discovery-issuer-validation-20261214. Prior exact-head CI on c60a28143b01c74ec1b4113e14028a5a25f9419b, run 49263457095, passed all five jobs: tests/coverage, safety invariants, container build/start, typecheck/build and aggregate CI. New continuation adds an accurate TAKATAK Auth integration-status contract and documentation. Exact-head CI [49287726220](https://github.com/takatakca/r2neet/actions/runs/49287726220) passed all five jobs on source commit b2ebd413f06437fad2d582be4700ca8c8d9c5d73; this is source/CI evidence only, not a production release.
+- **Independent correction on the PR branch:** the R2NETTE integration panel no longer calls TAKATAK Auth Phone/Twilio + Google or reports CONNECTED with only the Supabase URL/anon key. It now reflects email-code + Google and requires Supabase URL, anon key, OAuth client ID, and a field-encryption key of at least 32 characters. Regression tests cover missing OAuth client ID and short encryption key.
+- **Owner boundary:** decision 21 still means email-code + Google sign-in only; SMS/phone-number login remains disabled. The existing OIDC phone claim is a separate consent/data scope. It remains unchanged pending explicit owner decision. No phone/SMS login or Twilio SMS was enabled.
+- **No production transaction or change:** no login/logout, email/SMS, password/reset, payment, secret read/change, DB mutation, Coolify change, merge or deploy. The new code commit is source-only.
+
+**Next:** wait for exact-head CI; continue source-level security review. Production recovery still requires authorized read-only Coolify inspection and fresh public health/version/JWKS receipts. V1 PR #614 remains subject to its existing read-only hold until that hold is explicitly lifted. Do not certify SSO until the public routes recover and a permitted end-to-end acceptance is evidenced.
 
 ## 2026-12-05 — Codex (OpenAI) — Réservation et origine de départ
 

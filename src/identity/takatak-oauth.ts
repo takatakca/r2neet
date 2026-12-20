@@ -97,6 +97,7 @@ export function consentScopeText(scope: string, locale: 'fr' | 'en'): string[] {
 }
 
 interface Discovery {
+  issuer: string;
   authorization_endpoint: string;
   token_endpoint: string;
   userinfo_endpoint: string;
@@ -112,6 +113,21 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 const text = (v: unknown, max = 254): string | null =>
   typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null;
 
+function configuredIssuer(env: Record<string, string | undefined>): string | undefined {
+  const baseUrl = env.TAKATAK_SUPABASE_URL?.trim().replace(/\/+$/, '');
+  if (!baseUrl) return undefined;
+  const issuer = `${baseUrl}/auth/v1`;
+  try {
+    const url = new URL(issuer);
+    const localStub = env.NODE_ENV !== 'production' && url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !localStub)) return undefined;
+    return issuer;
+  } catch {
+    return undefined;
+  }
+}
+
 export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
   private readonly issuer?: string;
   private readonly clientId?: string;
@@ -122,22 +138,13 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
     env: Record<string, string | undefined> = process.env,
     private readonly fetcher: typeof fetch = fetch,
   ) {
-    const url = env.TAKATAK_SUPABASE_URL?.trim().replace(/\/+$/, '');
-    this.issuer = url ? `${url}/auth/v1` : undefined;
+    this.issuer = configuredIssuer(env);
     this.clientId = env.TAKATAK_OAUTH_CLIENT_ID?.trim() || undefined;
     this.anonKey = env.TAKATAK_SUPABASE_ANON_KEY?.trim() || undefined;
   }
 
   get configured(): boolean {
-    if (!this.issuer || !this.clientId) return false;
-    try {
-      const url = new URL(this.issuer);
-      // https everywhere; plain http only for a hub stub on this machine.
-      const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
-      return url.protocol === 'https:' || local;
-    } catch {
-      return false;
-    }
+    return Boolean(this.issuer && this.clientId);
   }
 
   get googleConfigured(): boolean {
@@ -156,7 +163,7 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
     if (!this.issuer) this.unavailable();
     let response: Response;
     try {
-      response = await this.fetcher(`${this.issuer}${path}`, { ...init, signal: AbortSignal.timeout(10_000) });
+      response = await this.fetcher(`${this.issuer}${path}`, { ...init, signal: AbortSignal.timeout(10_000), redirect: 'error', cache: 'no-store' });
     } catch {
       this.unavailable();
     }
@@ -265,7 +272,7 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
     const url = await this.authorizationUrl(input);
     let response: Response;
     try {
-      response = await this.fetcher(url, { redirect: 'manual', headers: { accept: 'text/html' }, signal: AbortSignal.timeout(10_000) });
+      response = await this.fetcher(url, { redirect: 'manual', cache: 'no-store', headers: { accept: 'text/html' }, signal: AbortSignal.timeout(10_000) });
     } catch {
       this.unavailable();
     }
@@ -336,7 +343,7 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
   async revokeSession(accessToken: string): Promise<void> {
     if (!this.issuer) return;
     try {
-      await this.fetcher(`${this.issuer}/logout?scope=local`, { method: 'POST', headers: this.hubHeaders(accessToken), signal: AbortSignal.timeout(5_000) });
+      await this.fetcher(`${this.issuer}/logout?scope=local`, { method: 'POST', headers: this.hubHeaders(accessToken), signal: AbortSignal.timeout(5_000), redirect: 'error', cache: 'no-store' });
     } catch {
       // Best effort: the R2NETTE session is what the customer uses from here.
     }
@@ -351,12 +358,15 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
     throw new IdentityError('TAKATAK sign-in is temporarily unavailable.', 'TAKATAK_AUTH_UNAVAILABLE');
   }
 
-  /** Endpoints must stay on the TAKATAK issuer host. */
-  private sameHost(value: unknown): string | null {
+  /** Discovery endpoints must use the exact issuer origin and the expected transport. */
+  private sameOrigin(value: unknown): string | null {
     if (typeof value !== 'string') return null;
     try {
       const url = new URL(value);
-      return url.protocol === 'https:' && url.host === new URL(this.issuer!).host ? url.toString() : null;
+      const issuerUrl = new URL(this.issuer!);
+      return url.protocol === issuerUrl.protocol && url.origin === issuerUrl.origin && !url.username && !url.password && !url.hash
+        ? url.toString()
+        : null;
     } catch {
       return null;
     }
@@ -366,29 +376,34 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
     if (!this.configured) {
       throw new IdentityError('TAKATAK sign-in is not configured.', 'TAKATAK_AUTH_NOT_CONFIGURED');
     }
-    if (this.discovery && Date.now() - this.discovery.at < 3_600_000) return this.discovery.value;
-    const fallback: Discovery = {
-      authorization_endpoint: `${this.issuer}/oauth/authorize`,
-      token_endpoint: `${this.issuer}/oauth/token`,
-      userinfo_endpoint: `${this.issuer}/oauth/userinfo`,
-    };
-    let value = fallback;
+    if (this.discovery && Date.now() - this.discovery.at < 600_000) return this.discovery.value;
+
+    let res: Response;
     try {
-      const res = await this.fetcher(`${this.issuer}/.well-known/openid-configuration`, {
+      res = await this.fetcher(`${this.issuer}/.well-known/openid-configuration`, {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(5_000),
+        redirect: 'error',
+        cache: 'no-store',
       });
-      if (res.ok) {
-        const doc = (await res.json()) as Record<string, unknown>;
-        value = {
-          authorization_endpoint: this.sameHost(doc.authorization_endpoint) ?? fallback.authorization_endpoint,
-          token_endpoint: this.sameHost(doc.token_endpoint) ?? fallback.token_endpoint,
-          userinfo_endpoint: this.sameHost(doc.userinfo_endpoint) ?? fallback.userinfo_endpoint,
-        };
-      }
     } catch {
-      // The conventional Supabase paths are used when discovery is unreachable.
+      this.unavailable();
     }
+    if (!res.ok) this.unavailable();
+
+    const doc = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!doc || doc.issuer !== this.issuer) this.unavailable();
+    const authorizationEndpoint = this.sameOrigin(doc.authorization_endpoint);
+    const tokenEndpoint = this.sameOrigin(doc.token_endpoint);
+    const userinfoEndpoint = this.sameOrigin(doc.userinfo_endpoint);
+    if (!authorizationEndpoint || !tokenEndpoint || !userinfoEndpoint) this.unavailable();
+
+    const value: Discovery = {
+      issuer: this.issuer!,
+      authorization_endpoint: authorizationEndpoint,
+      token_endpoint: tokenEndpoint,
+      userinfo_endpoint: userinfoEndpoint,
+    };
     this.discovery = { value, at: Date.now() };
     return value;
   }
@@ -424,6 +439,8 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
           code_verifier: input.verifier,
         }),
         signal: AbortSignal.timeout(10_000),
+        redirect: 'error',
+        cache: 'no-store',
       });
     } catch {
       this.unavailable();
@@ -440,6 +457,8 @@ export class SupabaseTakatakOAuthProvider implements TakatakOAuthProvider {
       userResponse = await this.fetcher(userinfo_endpoint, {
         headers: { ...keyHeaders, Authorization: `Bearer ${accessToken}`, accept: 'application/json' },
         signal: AbortSignal.timeout(10_000),
+        redirect: 'error',
+        cache: 'no-store',
       });
     } catch {
       this.unavailable();
