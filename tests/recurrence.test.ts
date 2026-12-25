@@ -327,6 +327,116 @@ d('recurrence materialisation', () => {
     expect(after.map((b) => b.startAt.toISOString())).toEqual(untouched);
   });
 
+  function localDate(date: Date) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(date);
+  }
+
+  it.each([
+    ['2027-03-14', '2027-03-14T05:00:00Z', '2027-03-15T04:00:00Z'],
+    ['2027-11-07', '2027-11-07T04:00:00Z', '2027-11-08T05:00:00Z'],
+  ])('skips only the generated visit on the exact Toronto civil day %s', async (key, start, end) => {
+    await service.materialiseSeries(seriesId);
+    const template = await prisma.booking.findFirstOrThrow({ where: { customerId } });
+    await prisma.booking.updateMany({ where: { customerId }, data: { status: 'CANCELLED' } });
+    const create = async (bookingNumber: string, time: Date, owner?: string) =>
+      prisma.booking.create({
+        data: {
+          bookingNumber, customerId, addressId, serviceOptionId: template.serviceOptionId,
+          quoteId: template.quoteId, startAt: time, endAt: new Date(time.getTime() + 60_000),
+          grandTotalCents: template.grandTotalCents, priceSnapshot: {},
+          ...(owner ? { history: { create: {
+            status: 'CONFIRMED', actor: 'RECURRENCE', reason: `Generated from plan ${owner}`,
+          } } } : {}),
+        },
+      });
+    const dayStart = new Date(start);
+    const firstUnlinked = await create('unlinked', dayStart);
+    await prisma.recurrenceSeries.update({ where: { id: seriesId }, data: { startAt: dayStart } });
+    const otherSeries = await create('other-series', dayStart, 'some-other-series');
+    const previous = await create('previous-day', new Date(dayStart.getTime() - 1), seriesId);
+    const next = await create('next-day', new Date(end), seriesId);
+    const exact = await create('intended', new Date(new Date(end).getTime() - 60_000), seriesId);
+    const fixedClock = new RecurrenceService(prisma, () => new Date(dayStart.getTime() - 600_000));
+
+    await fixedClock.skipOccurrence(seriesId, key, customerId);
+    await fixedClock.skipOccurrence(seriesId, key, customerId);
+
+    expect(await prisma.booking.findMany({
+      where: { id: { in: [firstUnlinked.id, otherSeries.id, previous.id, next.id] } },
+      select: { status: true },
+    })).toEqual(Array.from({ length: 4 }, () => ({ status: 'CONFIRMED' })));
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id: exact.id } })).status).toBe('CANCELLED');
+    expect(await prisma.bookingStatusHistory.count({
+      where: { bookingId: exact.id, status: 'CANCELLED' },
+    })).toBe(1);
+  });
+
+  it('refuses invalid and elapsed dates and preserves visits already in progress', async () => {
+    await service.materialiseSeries(seriesId);
+    const booking = await prisma.booking.findFirstOrThrow({ where: { customerId } });
+    await prisma.booking.update({ where: { id: booking.id }, data: { status: 'IN_PROGRESS' } });
+    await expect(service.skipOccurrence(seriesId, '2027-02-29', customerId)).rejects.toMatchObject({
+      code: 'INVALID_DATE',
+    });
+    await expect(service.skipOccurrence(seriesId, '2000-01-01', customerId)).rejects.toMatchObject({
+      code: 'INVALID_DATE',
+    });
+    await expect(service.skipOccurrence(seriesId, localDate(booking.startAt), customerId))
+      .rejects.toMatchObject({ code: 'OCCURRENCE_NOT_SKIPPABLE' });
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } })).status).toBe('IN_PROGRESS');
+    expect((await prisma.recurrenceSeries.findUniqueOrThrow({ where: { id: seriesId } })).configSnapshot).toBeNull();
+  });
+
+  it('preserves both skip dates when two clients skip concurrently', async () => {
+    const other = new PrismaClient({ datasources: { db: { url: URL } } });
+    try {
+      const days = (await service.upcomingDates(seriesId, 2)).map(localDate);
+      const another = new RecurrenceService(other);
+      await Promise.all([
+        service.skipOccurrence(seriesId, days[0]!, customerId),
+        another.skipOccurrence(seriesId, days[1]!, customerId),
+      ]);
+      const plan = await prisma.recurrenceSeries.findUniqueOrThrow({ where: { id: seriesId } });
+      expect(plan.configSnapshot).toEqual({ skipDates: expect.arrayContaining(days) });
+    } finally {
+      await other.$disconnect();
+    }
+  });
+
+  it('a worker that already read its schedule checks the committed skip before creating', async () => {
+    const other = new PrismaClient({ datasources: { db: { url: URL } } });
+    const originalUpcomingDates = service.upcomingDates.bind(service);
+    let reportDates!: (dates: Date[]) => void;
+    let resumeWorker!: () => void;
+    const datesRead = new Promise<Date[]>((resolve) => { reportDates = resolve; });
+    const continueWorker = new Promise<void>((resolve) => { resumeWorker = resolve; });
+    service.upcomingDates = async (...args) => {
+      const dates = await originalUpcomingDates(...args);
+      reportDates(dates);
+      await continueWorker;
+      return dates;
+    };
+    const worker = service.materialiseSeries(seriesId);
+    try {
+      const [first] = await Promise.race([datesRead, worker.then(() => {
+        throw new Error('Worker finished before reading its schedule');
+      })]);
+      const another = new RecurrenceService(other);
+      await another.skipOccurrence(seriesId, localDate(first!), customerId);
+      resumeWorker();
+      expect((await worker).outcomes).toContainEqual({
+        at: first!.toISOString(), outcome: 'SKIPPED_BY_CUSTOMER',
+      });
+      expect(await prisma.booking.count({ where: { customerId, startAt: first } })).toBe(0);
+    } finally {
+      resumeWorker();
+      await worker.catch(() => {});
+      await other.$disconnect();
+    }
+  });
+
   it('a skipped date is not regenerated on the next run', async () => {
     await service.materialiseSeries(seriesId);
     const bookings = await prisma.booking.findMany({

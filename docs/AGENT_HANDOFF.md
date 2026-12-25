@@ -1,5 +1,14 @@
 # R2NETTE — Agent handoff
 
+## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
+
+- La PR #106 reprend le contrôle sur `main 56f686b1`. Le saut valide une date civile et identifie la visite dans le fuseau du plan. L’annulation exige l’historique de création exact du plan et un statut encore annulable.
+- Le worker et le saut relisent le plan sous le même verrou. Le saut compare encore l’instant et le statut avant d’écrire, avec l’historique dans la même transaction. La règle de délai du saut reste celle de ce parcours.
+- Une réservation ancienne créée hors du worker n’a aucun lien fiable vers le plan. Le saut peut exclure sa date du calendrier du plan, mais cette réservation reste à gérer depuis le parcours de réservation existant.
+- La recette utilise les migrations et les tests de récurrence et du compte sur PostgreSQL 16 isolé. La preuve GitHub et la livraison sont des étapes distinctes. La fusion déclenche la voie de livraison déjà en place.
+
+— Codex / TAKATAK
+
 ## 25 décembre 2026 — Claude Sonnet 5.6, lane C3 — heures passées refusées
 
 - Base `main b4ace106`. Défaut : `verifySlotStillOpen` ne vérifiait pas que le début est à venir. `POST /api/v1/account/bookings/:id/reschedule` acceptait une heure passée (200) et `holdSlot` réservait un créneau passé. Une heure illisible au report donnait 500.
@@ -344,3 +353,9 @@ GitHub API: read all agent continuity documents, main ref, latest CI/deploy summ
 1. Open a PR for `chatgpt/s3-stream-upload-20261016`; watch CI, correct TypeScript/Vitest failures on the branch. If CI green and PR mergeable, squash merge to `main`.
 2. Verify the resulting main SHA CI, non-skipped Contabo Deploy, and exact `Deploy verified for commit <sha>`, `/healthz`, `/readyz`. Do not mistake a skipped release for a deployment.
 3. Update all five continuity files / WORKLOG with actual verified SHA, or move to an independent code task if the provider-dependent P0 acceptance remains blocked. Avoid documentation-only chains if they would cause unnecessary image rollouts.
+
+### Preuve de déploiement de la PR #105 — 25 décembre 2026, 16 h 49 EST
+
+PR #105 fusionnée (`56f686b1`). CI sur main 51852318405 verte; Deploy 51852524193 : « /healthz ok », « /readyz ok », « Deploy verified for commit 56f686b10fdb0cb8b9f4732f63782e95738cfd06 ». Lecture publique ensuite : healthz alive (uptime 82 s), readyz ready.
+
+— Claude Sonnet 5.6, lane C3

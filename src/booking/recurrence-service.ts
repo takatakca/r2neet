@@ -34,6 +34,29 @@ import { formatBookingNumber } from './booking.js';
  */
 
 export const HORIZON_DAYS = 35;
+const DAY_MS = 86_400_000;
+const CANCELLABLE_VISIT_STATUSES = ['CONFIRMED', 'ASSIGNED', 'PENDING_PAYMENT'];
+
+type SkipErrorCode =
+  | 'NOT_FOUND'
+  | 'INVALID_DATE'
+  | 'OCCURRENCE_NOT_SKIPPABLE'
+  | 'OCCURRENCE_CHANGED';
+
+export class SkipOccurrenceError extends Error {
+  constructor(
+    readonly code: SkipErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type SeriesSnapshot = { skipDates?: string[] };
+
+function generatedBy(seriesId: string) {
+  return { status: 'CONFIRMED', actor: 'RECURRENCE', reason: `Generated from plan ${seriesId}` };
+}
 
 export type OccurrenceOutcome =
   | 'CREATED'
@@ -85,7 +108,7 @@ export class RecurrenceService {
       series.timezone,
     );
 
-    const skip = new Set((series.configSnapshot as { skipDates?: string[] } | null)?.skipDates ?? []);
+    const skip = new Set((series.configSnapshot as SeriesSnapshot | null)?.skipDates ?? []);
     const at = this.now();
 
     // Generate generously, then filter: skips must not shorten the horizon.
@@ -102,6 +125,15 @@ export class RecurrenceService {
       month: '2-digit',
       day: '2-digit',
     }).format(d);
+  }
+
+  /** Lock the plan before reading or changing its skip dates. */
+  private async lockedSeries(tx: Prisma.TransactionClient, seriesId: string, customerId: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "RecurrenceSeries"
+      WHERE "id" = ${seriesId} AND "customerId" = ${customerId}
+      FOR UPDATE`;
+    return rows.length ? tx.recurrenceSeries.findUnique({ where: { id: seriesId } }) : null;
   }
 
   /**
@@ -146,24 +178,6 @@ export class RecurrenceService {
     for (const start of dates) {
       const end = new Date(start.getTime() + service.appointmentDurationMinutes * 60000);
 
-      // Idempotency: one booking per series per instant.
-      const existing = await this.prisma.booking.findFirst({
-        where: {
-          customerId: series.customerId,
-          serviceOptionId: series.serviceOptionId,
-          startAt: start,
-          status: { notIn: ['CANCELLED'] },
-        },
-      });
-      if (existing) {
-        result.outcomes.push({
-          at: start.toISOString(),
-          outcome: 'ALREADY_EXISTS',
-          bookingNumber: existing.bookingNumber,
-        });
-        continue;
-      }
-
       // Priced fresh, every time.
       const quote = createQuote({
         serviceOptionId: series.serviceOptionId,
@@ -180,11 +194,34 @@ export class RecurrenceService {
       });
 
       try {
-        const created = await this.prisma.$transaction(async (tx) => {
+        const occurrence = await this.prisma.$transaction(async (tx) => {
+          const current = await this.lockedSeries(tx, seriesId, series.customerId);
+          if (!current || current.status !== 'ACTIVE' || (current.endAt && current.endAt < at)) {
+            return { outcome: 'SERIES_INACTIVE' } as const;
+          }
+          const snapshot = current.configSnapshot as SeriesSnapshot | null;
+          if (snapshot?.skipDates?.includes(this.dateKey(start, current.timezone))) {
+            return { outcome: 'SKIPPED_BY_CUSTOMER' } as const;
+          }
+
           // The same locks as holds, confirmations and reschedules. A key of
           // our own would never contend with a customer confirming an
           // overlapping visit, and both bookings would land on one crew.
           await acquireCapacityLocks(tx, { startUtc: start, endUtc: end });
+
+          // Preserve existing bookings at this time, including unlinked first visits.
+          const existing = await tx.booking.findFirst({
+            where: {
+              customerId: series.customerId,
+              serviceOptionId: series.serviceOptionId,
+              startAt: start,
+              status: { not: 'CANCELLED' },
+            },
+            select: { bookingNumber: true },
+          });
+          if (existing) {
+            return { outcome: 'ALREADY_EXISTS', bookingNumber: existing.bookingNumber } as const;
+          }
 
           const staff = await tx.staff.findMany({
             where: { active: true },
@@ -213,7 +250,7 @@ export class RecurrenceService {
             busy,
             at,
           );
-          if (!check.ok) return null;
+          if (!check.ok) return { outcome: 'NO_CAPACITY' } as const;
 
           const persistedQuote = await tx.quote.create({
             data: {
@@ -242,7 +279,7 @@ export class RecurrenceService {
             UPDATE "BookingNumberSequence" SET "lastValue" = "lastValue" + 1, "updatedAt" = now()
             WHERE "year" = ${year} RETURNING "lastValue"`;
 
-          return tx.booking.create({
+          const booking = await tx.booking.create({
             data: {
               bookingNumber: formatBookingNumber(year, rows[0]!.lastValue),
               customerId: series.customerId,
@@ -255,31 +292,18 @@ export class RecurrenceService {
               grandTotalCents: quote.grandTotalCents,
               priceSnapshot: JSON.parse(JSON.stringify(quote)),
               staff: { create: check.staffIds.map((staffId) => ({ staffId })) },
-              history: {
-                create: [
-                  {
-                    status: 'CONFIRMED',
-                    actor: 'RECURRENCE',
-                    reason: `Generated from plan ${seriesId}`,
-                  },
-                ],
-              },
+              history: { create: [generatedBy(seriesId)] },
             },
+            select: { bookingNumber: true },
           });
+          return { outcome: 'CREATED', bookingNumber: booking.bookingNumber } as const;
         });
 
-        if (created) {
-          result.created++;
-          result.outcomes.push({
-            at: start.toISOString(),
-            outcome: 'CREATED',
-            bookingNumber: created.bookingNumber,
-          });
-        } else {
-          // Surfaced to dispatch rather than silently dropped.
-          result.noCapacity++;
-          result.outcomes.push({ at: start.toISOString(), outcome: 'NO_CAPACITY' });
-        }
+        result.outcomes.push({ at: start.toISOString(), ...occurrence });
+        if (occurrence.outcome === 'CREATED') result.created++;
+        if (occurrence.outcome === 'SKIPPED_BY_CUSTOMER') result.skipped++;
+        if (occurrence.outcome === 'NO_CAPACITY') result.noCapacity++;
+        if (occurrence.outcome === 'SERIES_INACTIVE') break;
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
           result.outcomes.push({ at: start.toISOString(), outcome: 'ALREADY_EXISTS' });
@@ -307,44 +331,83 @@ export class RecurrenceService {
 
   /** Skip one visit without breaking the rhythm of the plan. */
   async skipOccurrence(seriesId: string, dateKey: string, customerId: string) {
-    const series = await this.prisma.recurrenceSeries.findUniqueOrThrow({ where: { id: seriesId } });
-    if (series.customerId !== customerId) throw new Error('NOT_FOUND');
-
-    const snapshot = (series.configSnapshot as { skipDates?: string[] } | null) ?? {};
-    const skipDates = new Set(snapshot.skipDates ?? []);
-    skipDates.add(dateKey);
-
-    await this.prisma.recurrenceSeries.update({
-      where: { id: seriesId },
-      data: { configSnapshot: { ...snapshot, skipDates: [...skipDates] } as never },
-    });
-
-    // Cancel a materialised booking on that day, if one exists.
-    const dayStart = new Date(`${dateKey}T00:00:00Z`);
-    const dayEnd = new Date(dayStart.getTime() + 2 * 86400000);
-    const booking = await this.prisma.booking.findFirst({
-      where: {
-        customerId,
-        serviceOptionId: series.serviceOptionId,
-        startAt: { gte: dayStart, lt: dayEnd },
-        status: { notIn: ['CANCELLED'] },
-      },
-    });
-    if (booking) {
-      await this.prisma.booking.update({
-        where: { id: booking.id },
-        data: { status: 'CANCELLED' },
-      });
-      await this.prisma.bookingStatusHistory.create({
-        data: {
-          bookingId: booking.id,
-          status: 'CANCELLED',
-          actor: `CUSTOMER:${customerId}`,
-          reason: 'Skipped one visit in recurring plan',
-        },
-      });
+    const utcDate = new Date(`${dateKey}T00:00:00Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(dateKey) ||
+      Number.isNaN(utcDate.getTime()) ||
+      utcDate.toISOString().slice(0, 10) !== dateKey
+    ) {
+      throw new SkipOccurrenceError('INVALID_DATE', 'Use a valid date in YYYY-MM-DD format.');
     }
-    return { skipped: dateKey };
+
+    return this.prisma.$transaction(async (tx) => {
+      const series = await this.lockedSeries(tx, seriesId, customerId);
+      if (!series) throw new SkipOccurrenceError('NOT_FOUND', 'We could not find that plan.');
+      const at = this.now();
+      if (dateKey < this.dateKey(at, series.timezone)) {
+        throw new SkipOccurrenceError('INVALID_DATE', 'Choose a date that has not passed.');
+      }
+      if (series.status === 'CANCELLED') {
+        throw new SkipOccurrenceError('OCCURRENCE_NOT_SKIPPABLE', 'This plan is cancelled.');
+      }
+
+      // Use an indexable UTC search range, then keep only the exact civil day in
+      // the plan's timezone. Do not assume that the day contains 24 hours.
+      const candidates = await tx.booking.findMany({
+        where: {
+          customerId,
+          serviceOptionId: series.serviceOptionId,
+          addressId: series.addressId,
+          startAt: {
+            gte: new Date(utcDate.getTime() - DAY_MS),
+            lt: new Date(utcDate.getTime() + 2 * DAY_MS),
+          },
+          status: { not: 'CANCELLED' },
+          history: { some: generatedBy(seriesId) },
+        },
+        select: { id: true, startAt: true, status: true },
+      });
+      const visits = candidates.filter((b) => this.dateKey(b.startAt, series.timezone) === dateKey);
+      if (visits.length > 1) {
+        throw new SkipOccurrenceError('OCCURRENCE_CHANGED', 'More than one visit matches this date.');
+      }
+      const [booking] = visits;
+      if (booking) {
+        if (booking.startAt <= at || !CANCELLABLE_VISIT_STATUSES.includes(booking.status)) {
+          throw new SkipOccurrenceError(
+            'OCCURRENCE_NOT_SKIPPABLE',
+            'This visit can no longer be skipped.',
+          );
+        }
+        const changed = await tx.booking.updateMany({
+          where: { id: booking.id, customerId, startAt: booking.startAt, status: booking.status },
+          data: { status: 'CANCELLED' },
+        });
+        if (changed.count !== 1) {
+          throw new SkipOccurrenceError(
+            'OCCURRENCE_CHANGED',
+            'This visit changed. Refresh your plan and try again.',
+          );
+        }
+        await tx.bookingStatusHistory.create({
+          data: {
+            bookingId: booking.id,
+            status: 'CANCELLED',
+            actor: `CUSTOMER:${customerId}`,
+            reason: 'Skipped one visit in recurring plan',
+          },
+        });
+      }
+
+      const snapshot = (series.configSnapshot as SeriesSnapshot | null) ?? {};
+      if (!snapshot.skipDates?.includes(dateKey)) {
+        await tx.recurrenceSeries.update({
+          where: { id: seriesId },
+          data: { configSnapshot: { ...snapshot, skipDates: [...(snapshot.skipDates ?? []), dateKey] } },
+        });
+      }
+      return { skipped: dateKey };
+    });
   }
 
   /** Pause or resume. Pausing stops generation without losing the plan. */

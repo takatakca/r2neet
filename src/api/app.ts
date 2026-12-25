@@ -71,7 +71,7 @@ import {
 } from './hardening.js';
 import { clearAuthCookie } from './cookies.js';
 import { ReviewService } from '../reviews/review-service.js';
-import { RecurrenceService } from '../booking/recurrence-service.js';
+import { RecurrenceService, SkipOccurrenceError } from '../booking/recurrence-service.js';
 import {
   CallbackService,
   type VoiceProvider,
@@ -1867,10 +1867,7 @@ export function createApi(deps: ApiDeps) {
     '/api/v1/account/plans/:id/skip',
     wrap(async (req, res) => {
       const customerId = requireCustomer(req);
-      const dateKey = String((req.body as { date?: string }).date ?? '');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
-        throw new ApiError(400, 'VALIDATION_ERROR', 'Use date=YYYY-MM-DD.');
-      }
+      const dateKey = String((req.body as { date?: string } | undefined)?.date ?? '');
       try {
         res.json(
           await new RecurrenceService(prisma, now).skipOccurrence(
@@ -1879,8 +1876,13 @@ export function createApi(deps: ApiDeps) {
             customerId,
           ),
         );
-      } catch {
-        throw new ApiError(404, 'NOT_FOUND', 'We could not find that plan.');
+      } catch (error) {
+        if (!(error instanceof SkipOccurrenceError)) throw error;
+        if (error.code === 'NOT_FOUND') throw new ApiError(404, error.code, error.message);
+        if (error.code === 'INVALID_DATE') {
+          throw new ApiError(400, 'VALIDATION_ERROR', error.message);
+        }
+        throw new ApiError(409, error.code, error.message);
       }
     }),
   );
