@@ -1,5 +1,14 @@
 # R2NETTE — Agent handoff
 
+## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
+
+- La PR #106 reprend le contrôle sur `main 56f686b1`. Le saut valide une date civile et identifie la visite dans le fuseau du plan. L’annulation exige l’historique de création exact du plan et un statut encore annulable.
+- Le worker et le saut relisent le plan sous le même verrou. Le saut compare encore l’instant et le statut avant d’écrire, avec l’historique dans la même transaction. La règle de délai du saut reste celle de ce parcours.
+- Une réservation ancienne créée hors du worker n’a aucun lien fiable vers le plan. Le saut peut exclure sa date du calendrier du plan, mais cette réservation reste à gérer depuis le parcours de réservation existant.
+- La recette utilise les migrations et les tests de récurrence et du compte sur PostgreSQL 16 isolé. La preuve GitHub et la livraison sont des étapes distinctes. La fusion déclenche la voie de livraison déjà en place.
+
+— Codex / TAKATAK
+
 ## 25 décembre 2026 — Claude Sonnet 5.6, lane C3 — heures passées refusées
 
 - Base `main b4ace106`. Défaut : `verifySlotStillOpen` ne vérifiait pas que le début est à venir. `POST /api/v1/account/bookings/:id/reschedule` acceptait une heure passée (200) et `holdSlot` réservait un créneau passé. Une heure illisible au report donnait 500.

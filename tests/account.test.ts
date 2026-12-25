@@ -455,6 +455,58 @@ d('customer account', () => {
     expect(ended.body.error.code).toBe('ADDRESS_HAS_HISTORY');
   });
 
+  it('separates an invalid skip date, an unavailable plan, and an ineligible visit', async () => {
+    const { cookie, customerId } = await login('514 825 2825');
+    const { booking, addressId } = await makeBooking(customerId, 72);
+    const plan = await prisma.recurrenceSeries.create({
+      data: {
+        customerId, serviceOptionId: booking.serviceOptionId, addressId,
+        frequency: 'WEEKLY', startAt: booking.startAt,
+      },
+    });
+    const date = new Intl.DateTimeFormat('en-CA', {
+      timeZone: plan.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(booking.startAt);
+    const skip = (id: string, value: string) =>
+      request(app).post(`/api/v1/account/plans/${id}/skip`).set('Cookie', cookie).send({ date: value });
+
+    const invalid = await skip(plan.id, '2027-02-29');
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+    const anotherCustomer = await login('514 825 2831');
+    const otherPlan = await request(app).post(`/api/v1/account/plans/${plan.id}/skip`)
+      .set('Cookie', anotherCustomer.cookie).send({ date });
+    expect(otherPlan.status).toBe(404);
+
+    await prisma.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: 'COMPLETED',
+        history: { create: { status: 'CONFIRMED', actor: 'RECURRENCE', reason: `Generated from plan ${plan.id}` } },
+      },
+    });
+    const ineligible = await skip(plan.id, date);
+    expect(ineligible.status).toBe(409);
+    expect(ineligible.body.error.code).toBe('OCCURRENCE_NOT_SKIPPABLE');
+    expect((await prisma.recurrenceSeries.findUniqueOrThrow({ where: { id: plan.id } })).configSnapshot).toBeNull();
+
+    await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CONFIRMED' } });
+    await prisma.booking.create({
+      data: {
+        bookingNumber: 'duplicate-generated-fixture', customerId, addressId,
+        serviceOptionId: booking.serviceOptionId, quoteId: booking.quoteId,
+        startAt: booking.startAt, endAt: booking.endAt, grandTotalCents: booking.grandTotalCents,
+        priceSnapshot: {},
+        history: { create: { status: 'CONFIRMED', actor: 'RECURRENCE', reason: `Generated from plan ${plan.id}` } },
+      },
+    });
+    const ambiguous = await skip(plan.id, date);
+    expect(ambiguous.status).toBe(409);
+    expect(ambiguous.body.error.code).toBe('OCCURRENCE_CHANGED');
+    expect(await prisma.booking.count({ where: { addressId, status: 'CONFIRMED' } })).toBe(2);
+    expect((await prisma.recurrenceSeries.findUniqueOrThrow({ where: { id: plan.id } })).configSnapshot).toBeNull();
+  });
+
   it('deletes an unused address, and repeating is harmless', async () => {
     const { cookie, customerId } = await login('514 825 2825');
     const spare = await prisma.customerAddress.create({
