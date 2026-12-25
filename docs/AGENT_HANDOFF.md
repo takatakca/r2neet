@@ -1,5 +1,14 @@
 # R2NETTE — Agent handoff
 
+## 25 décembre 2026 — Claude Sonnet 5.6, lane C3 — heures passées refusées
+
+- Base `main b4ace106`. Défaut : `verifySlotStillOpen` ne vérifiait pas que le début est à venir. `POST /api/v1/account/bookings/:id/reschedule` acceptait une heure passée (200) et `holdSlot` réservait un créneau passé. Une heure illisible au report donnait 500.
+- Correctif : contrôle dans `verifySlotStillOpen` (report, réservation, confirmation, récurrence) et validation de la date au report et à la réservation temporaire (400).
+- Preuve locale, PostgreSQL 16 jetable : les 3 nouveaux tests échouent avant le correctif; après, 1053/1053 tests, `tsc --noEmit` et `npm run build` passent. CI, fusion et déploiement : voir la PR.
+- Non couvert : le délai minimal de 120 minutes reste appliqué à la liste des créneaux seulement.
+- Autre défaut vu à la lecture, NON corrigé et non prouvé par test : `RecurrenceService.skipOccurrence` cherche la visite sur 48 h UTC sans tri; il peut annuler la réservation du lendemain ou une réservation COMPLETED. Prochaine tâche proposée : test d'abord, puis bornes du jour local (`America/Toronto`) et visites à venir seulement.
+
+
 ## 20 décembre 2026 — Codex / TAKATAK — Relève #79
 
 - `main 47f4939b` ne reprend pas la validation de découverte de #79. La branche intègre cette base et conserve les deux journaux d’origine ainsi que les contrôles d’émetteur et de même origine.

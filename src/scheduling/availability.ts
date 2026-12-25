@@ -333,6 +333,11 @@ export function verifySlotStillOpen(
   if (service.appointmentDurationMinutes === null) {
     return { ok: false, staffIds: [], reason: 'service has no fixed duration' };
   }
+  // Slot listings only offer future times, but holds and reschedules take the
+  // start time from the request, so it is checked again here. NaN fails too.
+  if (!(startUtc.getTime() > now.getTime())) {
+    return { ok: false, staffIds: [], reason: 'start time is not in the future' };
+  }
   const endUtc = new Date(startUtc.getTime() + service.appointmentDurationMinutes * 60000);
   const qualified = staff.filter((s) => staffIsQualified(s, service));
   const free = qualified.filter((s) => staffIsFree(s, { startUtc, endUtc }, busy, now, buffers));

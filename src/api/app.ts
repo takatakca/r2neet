@@ -324,7 +324,7 @@ const quoteSchema = z
 const holdSchema = z
   .object({
     quoteId: z.string(),
-    startAt: z.string(),
+    startAt: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Choose a valid time.'),
   })
   .passthrough();
 
@@ -1739,6 +1739,9 @@ export function createApi(deps: ApiDeps) {
       }
 
       const newStart = new Date(startAt);
+      if (Number.isNaN(newStart.getTime())) {
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Choose a valid time.');
+      }
       const newEnd = new Date(
         newStart.getTime() + service.appointmentDurationMinutes * 60000,
       );
