@@ -344,3 +344,9 @@ GitHub API: read all agent continuity documents, main ref, latest CI/deploy summ
 1. Open a PR for `chatgpt/s3-stream-upload-20261016`; watch CI, correct TypeScript/Vitest failures on the branch. If CI green and PR mergeable, squash merge to `main`.
 2. Verify the resulting main SHA CI, non-skipped Contabo Deploy, and exact `Deploy verified for commit <sha>`, `/healthz`, `/readyz`. Do not mistake a skipped release for a deployment.
 3. Update all five continuity files / WORKLOG with actual verified SHA, or move to an independent code task if the provider-dependent P0 acceptance remains blocked. Avoid documentation-only chains if they would cause unnecessary image rollouts.
+
+### Preuve de déploiement de la PR #105 — 25 décembre 2026, 16 h 49 EST
+
+PR #105 fusionnée (`56f686b1`). CI sur main 51852318405 verte; Deploy 51852524193 : « /healthz ok », « /readyz ok », « Deploy verified for commit 56f686b10fdb0cb8b9f4732f63782e95738cfd06 ». Lecture publique ensuite : healthz alive (uptime 82 s), readyz ready.
+
+— Claude Sonnet 5.6, lane C3

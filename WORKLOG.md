@@ -1,6 +1,6 @@
 # Work log
 
-- 2026-12-25 | Claude Sonnet 5.6, lane C3 | fix/reject-past-booking-times-20261225 → PR | active | Refuser une heure passée au report et à la réservation temporaire; heure illisible = 400 au lieu de 500 | CI verte sur tête exacte, fusion, Roll, preuve du SHA
+- 2026-12-25 | Claude Sonnet 5.6, lane C3 | fix/reject-past-booking-times-20261225 → PR #105 | done | Refuser une heure passée au report et à la réservation temporaire; heure illisible = 400 au lieu de 500 | Fusionné 56f686b1, déployé et vérifié (Deploy 51852524193). Suite : skipOccurrence, à prouver par test
 
 - 2026-12-20 | Codex / TAKATAK | fix/auth-discovery-issuer-validation-20261214 → PR #79 | résolu sur la branche, recette locale réussie | réconcilier `main 47f4939b` et refuser tout issuer HTTP en production, y compris local, avant un appel au hub | contrôler la CI exacte et garder la compatibilité de connexion LIVE en attente de preuve
 
