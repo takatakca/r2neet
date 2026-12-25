@@ -347,6 +347,36 @@ d('customer account', () => {
     expect(row.startAt.toISOString()).not.toBe(target.toISOString()); // unmoved
   });
 
+  it('refuses to move a booking into the past', async () => {
+    const { cookie, customerId } = await login('514 825 2825');
+    const { booking } = await makeBooking(customerId, 72);
+    // Same weekday and hour as a bookable slot, but a week or two ago.
+    const past = new Date(soon(13).getTime() - 14 * 86400000);
+
+    const res = await request(app)
+      .post(`/api/v1/account/bookings/${booking.id}/reschedule`)
+      .set('Cookie', cookie)
+      .send({ startAt: past.toISOString() });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('SLOT_UNAVAILABLE');
+    const row = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    expect(row.startAt.toISOString()).toBe(booking.startAt.toISOString());
+  });
+
+  it('answers an unreadable new time with a validation error, not a server error', async () => {
+    const { cookie, customerId } = await login('514 825 2825');
+    const { booking } = await makeBooking(customerId, 72);
+
+    const res = await request(app)
+      .post(`/api/v1/account/bookings/${booking.id}/reschedule`)
+      .set('Cookie', cookie)
+      .send({ startAt: 'next tuesday' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
   it('refuses to reschedule inside the 24-hour window', async () => {
     const { cookie, customerId } = await login('514 825 2825');
     const { booking } = await makeBooking(customerId, 6);

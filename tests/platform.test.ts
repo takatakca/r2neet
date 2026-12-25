@@ -311,6 +311,16 @@ describe('slot holds and booking confirmation', () => {
     expect(hold.expiresAt.getTime() - NOW.getTime()).toBe(10 * 60000);
   });
 
+  it('cannot reserve a time that has already passed', async () => {
+    await expect(
+      service.holdSlot({
+        service: svc('svc_basic_2x3'),
+        startUtc: new Date(start.getTime() - 28 * 86400000),
+        customerId: 'cus_1',
+      }),
+    ).rejects.toThrow(/just taken/i);
+  });
+
   it('a live hold blocks the last remaining capacity', async () => {
     await service.holdSlot({ service: svc('svc_basic_2x3'), startUtc: start, customerId: 'cus_1' });
     await expect(
