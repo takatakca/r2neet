@@ -82,6 +82,46 @@ async function call<T>(
 
 /* ---------------- types mirroring the API ---------------- */
 
+export interface ChecklistTask {
+  id: string;
+  bookingId: string;
+  label: string;
+  required: boolean;
+  completedAt: string | null;
+  version: number;
+}
+
+type ChecklistRole = 'admin' | 'crew';
+
+function checklistPath(role: ChecklistRole, bookingId: string) {
+  const route = role === 'crew' ? 'crew/jobs' : 'admin/bookings';
+  return `/api/v1/${route}/${encodeURIComponent(bookingId)}/checklist`;
+}
+
+export function readChecklist(role: ChecklistRole, bookingId: string) {
+  return call<{ tasks: ChecklistTask[] }>(checklistPath(role, bookingId), { cache: 'no-store' });
+}
+
+// An offline edit must keep the version observed when the user made it.
+// On conflict return fresh state for review without replaying the write.
+export async function syncChecklistTask(role: ChecklistRole, observed: ChecklistTask, completed: boolean) {
+  const { bookingId, id, version } = observed;
+  const path = checklistPath(role, bookingId);
+  try {
+    const task = await call<ChecklistTask>(`${path}/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ completed, expectedVersion: version }),
+    });
+    return { kind: 'saved' as const, task };
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 409 && error.code === 'TASK_VERSION_CONFLICT')) {
+      throw error;
+    }
+    const { tasks } = await readChecklist(role, bookingId);
+    return { kind: 'conflict' as const, tasks };
+  }
+}
+
 export interface ServiceOption {
   id: string;
   slug: string;

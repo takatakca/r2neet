@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-Check the latest #107 head and migration in isolation. Keep #74 open for UI approval and the remaining business modules. Confirm a non-VPS2 target, available rollback image and exclusive deployment slot before any rollout.
+After visual approval, connect the checklist controls to readChecklist and syncChecklistTask. Show fresh data on conflict and require a new decision before saving again. Keep #74 open.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

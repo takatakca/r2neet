@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-PR #107 adds migration 20261226185000_booking_tasks. Apply it before serving the new API. Keep the table on application rollback. Older code cannot enforce required tasks, so pause task edits and completion during a rollback and reconcile pending tasks before resuming. Verify the target, previous image and exclusive deployment slot before rollout. Verify the served SHA against main afterwards.
+PR #107 adds 20261226185000_booking_tasks and 20261226190000_booking_task_version. Apply both before serving the new API. Avoid mixed writers. Each PATCH must carry the observed version. Keep the table on application rollback. Older code cannot enforce required tasks, so pause task edits and completion during a rollback and reconcile pending tasks before resuming. Verify the target, previous image and exclusive deployment slot before rollout. Verify the served SHA against main afterwards.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

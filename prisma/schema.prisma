@@ -1356,6 +1356,7 @@ model EmailLead {
 }
 
 model BookingTask {
+  version     Int       @default(0)
   id          String    @id @default(uuid())
   bookingId   String
   label       String    @db.VarChar(200)

@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-PR #107 now includes per-job checklists and transactional completion on both routes. See [API and verification](parity-checklist.md). PostgreSQL 16 passed 10 focused tests. No rollout. Verify CI on the latest head and confirm the deployment target and rollback before merging.
+PR #107 adds version checks to checklist edits. Two delayed replay cases returned 200 before the fix. Both now return 409 and preserve the later correction. See [API and verification](parity-checklist.md). No production action.
 
 ## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
 

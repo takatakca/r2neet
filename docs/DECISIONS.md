@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-Serialize checklist edits on the booking row. The status update takes the same lock before checking required tasks in a fresh statement under PostgreSQL READ COMMITTED. An incomplete task or failed history write rolls the transaction back. No task is implicitly required on an existing job.
+The booking lock serializes edits and completion. Per-task versions distinguish a delayed replay from a current edit even after two opposite updates. Repeating the last saved value with the immediately preceding version is a no-op. A conflict prompts one uncached read and no automatic write.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

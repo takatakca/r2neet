@@ -576,7 +576,7 @@ export function createOpsApi(deps: OpsDeps) {
         select: { tasks: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
       });
       if (!job) throw new AuthError('Booking not found.', 'NOT_FOUND', 404);
-      res.json(job);
+      res.set('Cache-Control', 'private, no-store').json(job);
     }));
 
     app.patch(path + '/:taskId', wrap(async (req, res) => {
@@ -584,16 +584,24 @@ export function createOpsApi(deps: OpsDeps) {
       const bookingId = String(req.params.id);
       const id = String(req.params.taskId);
       const completed = req.body?.completed;
-      if (typeof completed !== 'boolean') {
-        throw new AuthError('Expected a completion flag.', 'VALIDATION_ERROR', 400);
+      const expectedVersion = req.body?.expectedVersion;
+      if (typeof completed !== 'boolean' || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+        throw new AuthError('Expected a completion flag and task version.', 'VALIDATION_ERROR', 400);
       }
       const task = await prisma.$transaction(async (tx) => {
         await editableJob(tx, bookingId, staffId);
         const current = await tx.bookingTask.findUnique({ where: { id, bookingId } });
         if (!current) throw new AuthError('Task not found.', 'NOT_FOUND', 404);
-        if (Boolean(current.completedAt) === completed) return current;
+        const unchanged = Boolean(current.completedAt) === completed;
+        // A lost response can be retried once the desired state has been saved.
+        // Older requests must not undo a later correction, even after two toggles.
+        if (unchanged && expectedVersion === current.version - 1) return current;
+        if (expectedVersion !== current.version) {
+          throw new AuthError('Reload the task before editing.', 'TASK_VERSION_CONFLICT', 409);
+        }
+        if (unchanged) return current;
         return tx.bookingTask.update({
-          where: { id, bookingId }, data: { completedAt: completed ? now() : null },
+          where: { id, bookingId }, data: { completedAt: completed ? now() : null, version: { increment: 1 } },
         });
       });
       res.json(task);
