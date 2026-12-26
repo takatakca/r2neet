@@ -410,8 +410,65 @@ d('postgres persistence', () => {
       const route = role === 'crew' ? 'crew/jobs' : 'admin/bookings';
       const complete = () => request(app).post(`/api/v1/${route}/${booking.id}/status`).send({ status: 'COMPLETED' });
       const read = () => prisma.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { history: true } });
-      return { complete, read };
+      const path = `/api/v1/${route}/${booking.id}/checklist`;
+      return { complete, read, path, app, booking };
     }
+
+    it('blocks required work without a history event, then persists completion', async () => {
+      const { app, path, booking, complete, read } = await setup(prisma);
+      const task = await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Required' } });
+      await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Optional', required: false } });
+      const blocked = await complete().expect(409);
+      expect(blocked.body.error.code).toBe('CHECKLIST_INCOMPLETE');
+      expect(await read()).toMatchObject({ status: 'IN_PROGRESS', history: [] });
+      const done = await request(app).patch(path + '/' + task.id).send({ completed: true }).expect(200);
+      expect(done.body.completedAt).toBeTruthy();
+      const again = await request(app).patch(path + '/' + task.id).send({ completed: true }).expect(200);
+      expect(again.body.completedAt).toBe(done.body.completedAt);
+      const list = await request(app).get(path).expect(200);
+      expect(list.body.tasks).toContainEqual(done.body);
+      await complete().expect(200);
+      await request(app).patch(path + '/' + task.id).send({ completed: false }).expect(409);
+      expect((await read()).history).toHaveLength(1);
+    });
+
+    it('serializes a concurrent uncheck and completion', async () => {
+      const { app, path, booking, complete, read } = await setup(prisma);
+      const task = await prisma.bookingTask.create({
+        data: { bookingId: booking.id, label: 'Required', completedAt: NOW },
+      });
+      const [edit, close] = await Promise.all([
+        request(app).patch(path + '/' + task.id).send({ completed: false }), complete(),
+      ]);
+      expect([edit.status, close.status].sort()).toEqual([200, 409]);
+      const saved = await prismaB.bookingTask.findUniqueOrThrow({ where: { id: task.id } });
+      const job = await read();
+      expect(Boolean(saved.completedAt)).toBe(close.status === 200);
+      expect(job.status).toBe(close.status === 200 ? 'COMPLETED' : 'IN_PROGRESS');
+      expect(job.history).toHaveLength(close.status === 200 ? 1 : 0);
+    });
+
+    it('limits creation to dispatch and rejects invalid changes', async () => {
+      const { app, path, booking, complete } = await setup(prisma);
+      const admin = `/api/v1/admin/bookings/${booking.id}/checklist`;
+      await request(app).patch(path + '/unknown').send({ completed: 'false' }).expect(400);
+      await request(app).patch(path + '/unknown').send({ completed: true }).expect(404);
+      if (role === 'crew') {
+        await request(app).post(admin).send({ label: 'Test' }).expect(403);
+        const task = await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Test' } });
+        await prisma.bookingStaff.deleteMany({ where: { bookingId: booking.id } });
+        await request(app).get(path).expect(404);
+        await request(app).patch(path + '/' + task.id).send({ completed: true, staffId: staffB }).expect(403);
+        return;
+      }
+      await request(app).post(admin).send({ label: '  ' }).expect(400);
+      await request(app).post(admin).send({ label: 'Test', required: 'false' }).expect(400);
+      const added = await request(app).post(admin).send({ label: ' Test ', completedAt: NOW }).expect(201);
+      expect(added.body).toMatchObject({ label: 'Test', required: true, completedAt: null });
+      await request(app).patch(path + '/' + added.body.id).send({ completed: true }).expect(200);
+      await complete().expect(200);
+      await request(app).post(admin).send({ label: 'Late' }).expect(409);
+    });
 
     it('keeps the original status when history fails', async () => {
       const failing = prisma.$extends({

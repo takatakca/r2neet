@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-Compare the current status at write time, recheck the crew assignment and commit one history entry with the change. A stale write returns HTTP 409. History failure rolls back the change.
+Serialize checklist edits on the booking row. The status update takes the same lock before checking required tasks in a fresh statement under PostgreSQL READ COMMITTED. An incomplete task or failed history write rolls the transaction back. No task is implicitly required on an existing job.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

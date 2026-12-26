@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-Admin and crew status updates now share a conditional transaction on the proposed branch. Persistent task storage and completion rules remain outstanding.
+PR #107 adds persistent tasks and a transactional completion guard for dispatch and assigned crew. API only. No production change or live certification.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

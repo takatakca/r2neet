@@ -1,5 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { ReviewService } from '../reviews/review-service.js';
 import { CallbackService, type VoiceProvider } from '../callbacks/callback-service.js';
 import { integrationStatus } from '../data/repositories.js';
@@ -498,6 +498,14 @@ export function createOpsApi(deps: OpsDeps) {
         data: { status: to },
       });
       if (changed.count !== 1) return false;
+      // The update owns the booking lock. A fresh read sees any earlier committed edit.
+      // Throwing rolls the status back before any history event can be appended.
+      if (to === 'COMPLETED' && await tx.bookingTask.findFirst({
+        where: { bookingId: id, required: true, completedAt: null },
+        select: { id: true },
+      })) {
+        throw new AuthError('Complete required tasks first.', 'CHECKLIST_INCOMPLETE', 409);
+      }
       await tx.bookingStatusHistory.create({
         data: {
           bookingId: id, status: to,
@@ -517,6 +525,81 @@ export function createOpsApi(deps: OpsDeps) {
     ARRIVED: ['IN_PROGRESS'],
     IN_PROGRESS: ['COMPLETED'],
   };
+  // Serialize checklist edits on the same parent row locked by the status update.
+  async function editableJob(tx: Prisma.TransactionClient, id: string, staffId?: string) {
+    const [job] = await tx.$queryRaw<{ status: string }[]>
+      `SELECT "status" FROM "Booking" WHERE "id" = ${id} FOR UPDATE`;
+    if (!job) throw new AuthError('Booking not found.', 'NOT_FOUND', 404);
+    if (staffId !== undefined) {
+      const assigned = await tx.bookingStaff.findFirst({ where: { bookingId: id, staffId } });
+      if (!assigned) throw new AuthError('This job is not yours.', 'NOT_ASSIGNED', 403);
+    }
+    if (!Object.hasOwn(ADMIN_TRANSITIONS, job.status)) {
+      throw new AuthError('This checklist is locked.', 'CHECKLIST_LOCKED', 409);
+    }
+  }
+
+  app.post('/api/v1/admin/bookings/:id/checklist', wrap(async (req, res) => {
+    requirePermission(req, 'dispatch.assign');
+    const bookingId = String(req.params.id);
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+    const required = req.body?.required === undefined ? true : req.body.required;
+    if (!label || label.length > 200 || label.includes('\0') || typeof required !== 'boolean') {
+      throw new AuthError('Invalid checklist item.', 'VALIDATION_ERROR', 400);
+    }
+    const task = await prisma.$transaction(async (tx) => {
+      await editableJob(tx, bookingId);
+      return tx.bookingTask.create({ data: { bookingId, label, required } });
+    });
+    res.status(201).json(task);
+  }));
+
+  for (const route of ['admin/bookings', 'crew/jobs'] as const) {
+    const path = `/api/v1/${route}/:id/checklist`;
+    function checklistStaff(req: Request, write: boolean) {
+      if (route === 'admin/bookings') {
+        requirePermission(req, write ? 'dispatch.assign' : 'dispatch.view');
+        return undefined;
+      }
+      const { staffId } = requirePermission(req, 'crew.ownJobs');
+      if (!staffId) throw new AuthError('Staff assignment required.', 'NOT_ASSIGNED', 403);
+      return staffId;
+    }
+
+    app.get(path, wrap(async (req, res) => {
+      const staffId = checklistStaff(req, false);
+      const job = await prisma.booking.findFirst({
+        where: {
+          id: String(req.params.id),
+          ...(staffId === undefined ? {} : { staff: { some: { staffId } } }),
+        },
+        select: { tasks: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+      });
+      if (!job) throw new AuthError('Booking not found.', 'NOT_FOUND', 404);
+      res.json(job);
+    }));
+
+    app.patch(path + '/:taskId', wrap(async (req, res) => {
+      const staffId = checklistStaff(req, true);
+      const bookingId = String(req.params.id);
+      const id = String(req.params.taskId);
+      const completed = req.body?.completed;
+      if (typeof completed !== 'boolean') {
+        throw new AuthError('Expected a completion flag.', 'VALIDATION_ERROR', 400);
+      }
+      const task = await prisma.$transaction(async (tx) => {
+        await editableJob(tx, bookingId, staffId);
+        const current = await tx.bookingTask.findUnique({ where: { id, bookingId } });
+        if (!current) throw new AuthError('Task not found.', 'NOT_FOUND', 404);
+        if (Boolean(current.completedAt) === completed) return current;
+        return tx.bookingTask.update({
+          where: { id, bookingId }, data: { completedAt: completed ? now() : null },
+        });
+      });
+      res.json(task);
+    }));
+  }
+
   app.post(
     '/api/v1/admin/bookings/:id/status',
     wrap(async (req, res) => {

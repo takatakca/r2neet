@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-On base bd69d05c, local PostgreSQL 16 reproduced partial writes on both completion routes and a duplicate crew completion. The branch makes the status change conditional and writes history in the same transaction. All 1,063 Vitest tests, 34 invariants, 36 Python tests, typecheck and both builds passed locally. Check PR CI before release. No production change.
+PR #107 now includes per-job checklists and transactional completion on both routes. See [API and verification](parity-checklist.md). PostgreSQL 16 passed 10 focused tests. No rollout. Verify CI on the latest head and confirm the deployment target and rollback before merging.
 
 ## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
 

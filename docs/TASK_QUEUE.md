@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-Next, persist required tasks per job and check them in the same transaction as completion. Cover concurrent edits. Keep #74 open.
+Check the latest #107 head and migration in isolation. Keep #74 open for UI approval and the remaining business modules. Confirm a non-VPS2 target, available rollback image and exclusive deployment slot before any rollout.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

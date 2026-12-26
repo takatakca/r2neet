@@ -501,6 +501,7 @@ model Booking {
   quote      Quote                  @relation(fields: [quoteId], references: [id])
   staff      BookingStaff[]
   history    BookingStatusHistory[]
+  tasks      BookingTask[]
   redemption PromotionRedemption?
   payments   Payment[]
 
@@ -1352,4 +1353,16 @@ model EmailLead {
   updatedAt   DateTime @updatedAt
 
   @@index([createdAt])
+}
+
+model BookingTask {
+  id          String    @id @default(uuid())
+  bookingId   String
+  label       String    @db.VarChar(200)
+  required    Boolean   @default(true)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  booking     Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
 }
