@@ -1,5 +1,9 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+On base bd69d05c, local PostgreSQL 16 reproduced partial writes on both completion routes and a duplicate crew completion. The branch makes the status change conditional and writes history in the same transaction. All 1,063 Vitest tests, 34 invariants, 36 Python tests, typecheck and both builds passed locally. Check PR CI before release. No production change.
+
 ## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
 
 - La PR #106 reprend le contrôle sur `main 56f686b1`. Le saut valide une date civile et identifie la visite dans le fuseau du plan. L’annulation exige l’historique de création exact du plan et un statut encore annulable.

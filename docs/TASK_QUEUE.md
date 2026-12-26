@@ -1,5 +1,9 @@
 # R2NETTE — Task queue
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+Next, persist required tasks per job and check them in the same transaction as completion. Cover concurrent edits. Keep #74 open.
+
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
 Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).

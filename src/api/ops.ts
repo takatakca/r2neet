@@ -487,6 +487,29 @@ export function createOpsApi(deps: OpsDeps) {
   );
 
   /** Admin status advance, same forward-only ladder the crew app uses. */
+  // A stale request must neither overwrite a newer status nor append a second event.
+  async function advanceStatus(id: string, from: string, to: string, staffId?: string) {
+    return prisma.$transaction(async (tx) => {
+      const changed = await tx.booking.updateMany({
+        where: {
+          id, status: from,
+          ...(staffId === undefined ? {} : { staff: { some: { staffId } } }),
+        },
+        data: { status: to },
+      });
+      if (changed.count !== 1) return false;
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: id, status: to,
+          ...(staffId === undefined
+            ? { actor: 'DISPATCH', reason: 'Admin Today' }
+            : { actor: `STAFF:${staffId}` }),
+        },
+      });
+      return true;
+    });
+  }
+
   const ADMIN_TRANSITIONS: Record<string, string[]> = {
     CONFIRMED: ['EN_ROUTE'],
     ASSIGNED: ['EN_ROUTE'],
@@ -508,10 +531,12 @@ export function createOpsApi(deps: OpsDeps) {
         });
         return;
       }
-      await prisma.booking.update({ where: { id }, data: { status: to } });
-      await prisma.bookingStatusHistory.create({
-        data: { bookingId: id, status: to, actor: 'DISPATCH', reason: 'Admin Today' },
-      });
+      if (!(await advanceStatus(id, booking.status, to))) {
+        res.status(409).json({
+          error: { code: 'INVALID_TRANSITION', message: 'Job changed. Refresh and try again.' },
+        });
+        return;
+      }
       res.json({ status: to });
     }),
   );
@@ -1349,10 +1374,12 @@ export function createOpsApi(deps: OpsDeps) {
         });
         return;
       }
-      await prisma.booking.update({ where: { id }, data: { status: to } });
-      await prisma.bookingStatusHistory.create({
-        data: { bookingId: id, status: to, actor: `STAFF:${staffId}` },
-      });
+      if (!(await advanceStatus(id, booking.status, to, staffId))) {
+        res.status(409).json({
+          error: { code: 'INVALID_TRANSITION', message: 'Job changed. Refresh and try again.' },
+        });
+        return;
+      }
       res.json({ status: to });
     }),
   );

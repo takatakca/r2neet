@@ -1,5 +1,9 @@
 # R2NETTE — Recorded architectural and release decisions
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+Compare the current status at write time, recheck the crew assignment and commit one history entry with the change. A stale write returns HTTP 409. History failure rolls back the change.
+
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
 Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).
