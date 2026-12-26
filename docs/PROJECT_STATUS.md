@@ -1,5 +1,9 @@
 # R2NETTE — Project status
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+PR #107 includes version checks, guarded completion, a client helper and offline storage for pending task edits. The module is not connected to the UI. Full offline checklist access and live acceptance are outstanding.
+
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
 Les PR #70 (correctif de fiabilité) et #69 (intégration Facebook) sont fusionnées. R2NETTE `main` est maintenant `e377fd2e426f23ba28157dbd7dfc3508ba27da6b`; [CI #47575639239](https://github.com/takatakca/r2neet/actions/runs/47575639239) et [Deploy #47575815076](https://github.com/takatakca/r2neet/actions/runs/47575815076) ont réussi, y compris l'étape Roll VPS. Les sondes HTTP publiques n'ont pas été relues indépendamment dans cette reprise. [Preuves Facebook et limites](FACEBOOK-RELIABILITY-2026-12-05.md). La connexion Meta, les clés Stripe live et les parcours fournisseurs réels restent à certifier; aucun message ni paiement réel n'a été créé par cette revue.

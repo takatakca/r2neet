@@ -1,5 +1,9 @@
 # R2NETTE — Agent handoff
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+PR #107 includes opt-in IndexedDB storage of pending checklist changes. Chromium retained an edit through restart, isolated scopes and protected concurrent tab edits. See [usage and verification](parity-checklist.md). No UI binding, automatic replay or release.
+
 ## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
 
 - La PR #106 reprend le contrôle sur `main 56f686b1`. Le saut valide une date civile et identifie la visite dans le fuseau du plan. L’annulation exige l’historique de création exact du plan et un statut encore annulable.

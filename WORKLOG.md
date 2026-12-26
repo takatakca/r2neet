@@ -1,5 +1,13 @@
 # Work log
 
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 → PR #107 | done | #74 offline pending edits, Chromium restart and race passed, 1083 Vitest and 36 Python passed | verify CI and local recovery with API
+
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 → PR #107 | done | #74 versioned checklist writes and conflict refresh, 1077 Vitest and 36 Python tests passed | verify CI and two-device behavior
+
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 → PR #107 | done | #74 checklist API and completion guard, 1069 Vitest and 36 Python tests passed | verify CI and release gates
+
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 | done | #74 atomic status and history on both routes, tested locally | checklist implemented above
+
 - 2026-12-25 | Codex / TAKATAK | docs/c3-105-deployed-20261225 → PR #106 | recette PostgreSQL isolée | limiter l’annulation récurrente au jour local et à la filiation vérifiée, sérialiser le worker et le saut | vérifier la CI de la tête exacte avant décision de fusion
 
 - 2026-12-25 | Claude Sonnet 5.6, lane C3 | fix/reject-past-booking-times-20261225 → PR #105 | done | Refuser une heure passée au report et à la réservation temporaire; heure illisible = 400 au lieu de 500 | Fusionné 56f686b1, déployé et vérifié (Deploy 51852524193). Suite : skipOccurrence, à prouver par test

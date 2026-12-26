@@ -1,5 +1,9 @@
 # R2NETTE — Recorded architectural and release decisions
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+The booking lock serializes edits and completion. Per-task versions distinguish a delayed replay from a current edit even after two opposite updates. Repeating the last saved value with the immediately preceding version is a no-op. A conflict prompts one uncached read and no automatic write. Pending edits retain the first observed version. Compare the local edit ID in one IndexedDB transaction so delayed acknowledgements cannot remove a later edit.
+
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
 Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).

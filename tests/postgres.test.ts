@@ -1,3 +1,6 @@
+import express from 'express';
+import request from 'supertest';
+import { createOpsApi } from '../src/api/ops.js';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import {
@@ -382,6 +385,140 @@ d('postgres persistence', () => {
     const q = await makeQuote(cid);
     return { cid, addressId: addr.id, quoteId: q.id };
   }
+
+  describe.each(['admin', 'crew'])('%s job completion', (role) => {
+    async function setup(client: PrismaClient) {
+      const f = await bookingFixture('+15148252825');
+      const booking = await prisma.booking.create({
+        data: {
+          bookingNumber: 'R2N-2026-900074', customerId: f.cid, addressId: f.addressId,
+          quoteId: f.quoteId, serviceOptionId: 'svc_basic_2x3', status: 'IN_PROGRESS',
+          startAt: START, endAt: new Date(START.getTime() + 10800000),
+          grandTotalCents: 25869, priceSnapshot: {}, staff: { create: { staffId: staffA } },
+        },
+      });
+      const app = express();
+      app.use((req, _res, next) => {
+        req.staff = {
+          userId: 'fixture', displayName: 'Fixture', email: 'fixture@example.invalid',
+          role: role === 'crew' ? 'CLEANER' : 'DISPATCHER',
+          staffId: role === 'crew' ? staffA : null, mustChangePassword: false,
+        };
+        next();
+      });
+      app.use(createOpsApi({ prisma: client }));
+      const route = role === 'crew' ? 'crew/jobs' : 'admin/bookings';
+      const complete = () => request(app).post(`/api/v1/${route}/${booking.id}/status`).send({ status: 'COMPLETED' });
+      const read = () => prisma.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { history: true } });
+      const path = `/api/v1/${route}/${booking.id}/checklist`;
+      return { complete, read, path, app, booking };
+    }
+
+    it('rejects an offline replay after another device has checked and unchecked the task', async () => {
+      const { app, path, booking, complete } = await setup(prisma);
+      const task = await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Check' } });
+      const edit = (completed: boolean, expectedVersion: number) =>
+        request(app).patch(path + '/' + task.id).send({ completed, expectedVersion });
+      await edit(true, 0).expect(200);
+      await edit(false, 1).expect(200);
+      const stale = await edit(true, 0).expect(409);
+      expect(stale.body.error.code).toBe('TASK_VERSION_CONFLICT');
+      const list = await request(app).get(path).expect(200);
+      expect(list.body.tasks).toMatchObject([{ id: task.id, version: 2, completedAt: null }]);
+      await complete().expect(409);
+      await edit(true, 2).expect(200);
+      await complete().expect(200);
+    });
+
+    it('requires a valid observed version and never applies a future edit', async () => {
+      const { app, path, booking } = await setup(prisma);
+      const task = await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Check' } });
+      const url = path + '/' + task.id;
+      for (const expectedVersion of [undefined, null, -1, 0.5, '0', false]) {
+        await request(app).patch(url).send({ completed: true, expectedVersion }).expect(400);
+      }
+      await request(app).patch(url).send({ completed: true, expectedVersion: 1 }).expect(409);
+      const list = await request(app).get(path).expect(200);
+      expect(list.headers['cache-control']).toContain('no-store');
+      expect(list.body.tasks).toMatchObject([{ version: 0, completedAt: null }]);
+    });
+
+    it('blocks required work without a history event, then persists completion', async () => {
+      const { app, path, booking, complete, read } = await setup(prisma);
+      const task = await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Required' } });
+      await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Optional', required: false } });
+      const blocked = await complete().expect(409);
+      expect(blocked.body.error.code).toBe('CHECKLIST_INCOMPLETE');
+      expect(await read()).toMatchObject({ status: 'IN_PROGRESS', history: [] });
+      const done = await request(app).patch(path + '/' + task.id).send({ expectedVersion: 0, completed: true }).expect(200);
+      expect(done.body.completedAt).toBeTruthy();
+      const again = await request(app).patch(path + '/' + task.id).send({ expectedVersion: 0, completed: true }).expect(200);
+      expect(again.body.completedAt).toBe(done.body.completedAt);
+      expect(again.body.version).toBe(1);
+      const list = await request(app).get(path).expect(200);
+      expect(list.body.tasks).toContainEqual(done.body);
+      await complete().expect(200);
+      await request(app).patch(path + '/' + task.id).send({ expectedVersion: 0, completed: false }).expect(409);
+      expect((await read()).history).toHaveLength(1);
+    });
+
+    it('serializes a concurrent uncheck and completion', async () => {
+      const { app, path, booking, complete, read } = await setup(prisma);
+      const task = await prisma.bookingTask.create({
+        data: { bookingId: booking.id, label: 'Required', completedAt: NOW },
+      });
+      const [edit, close] = await Promise.all([
+        request(app).patch(path + '/' + task.id).send({ expectedVersion: 0, completed: false }), complete(),
+      ]);
+      expect([edit.status, close.status].sort()).toEqual([200, 409]);
+      const saved = await prismaB.bookingTask.findUniqueOrThrow({ where: { id: task.id } });
+      const job = await read();
+      expect(Boolean(saved.completedAt)).toBe(close.status === 200);
+      expect(job.status).toBe(close.status === 200 ? 'COMPLETED' : 'IN_PROGRESS');
+      expect(job.history).toHaveLength(close.status === 200 ? 1 : 0);
+    });
+
+    it('limits creation to dispatch and rejects invalid changes', async () => {
+      const { app, path, booking, complete } = await setup(prisma);
+      const admin = `/api/v1/admin/bookings/${booking.id}/checklist`;
+      await request(app).patch(path + '/unknown').send({ expectedVersion: 0, completed: 'false' }).expect(400);
+      await request(app).patch(path + '/unknown').send({ expectedVersion: 0, completed: true }).expect(404);
+      if (role === 'crew') {
+        await request(app).post(admin).send({ label: 'Test' }).expect(403);
+        const task = await prisma.bookingTask.create({ data: { bookingId: booking.id, label: 'Test' } });
+        await prisma.bookingStaff.deleteMany({ where: { bookingId: booking.id } });
+        await request(app).get(path).expect(404);
+        await request(app).patch(path + '/' + task.id).send({ expectedVersion: 0, completed: true, staffId: staffB }).expect(403);
+        return;
+      }
+      await request(app).post(admin).send({ label: '  ' }).expect(400);
+      await request(app).post(admin).send({ label: 'Test', required: 'false' }).expect(400);
+      const added = await request(app).post(admin).send({ label: ' Test ', completedAt: NOW }).expect(201);
+      expect(added.body).toMatchObject({ label: 'Test', required: true, completedAt: null });
+      await request(app).patch(path + '/' + added.body.id).send({ expectedVersion: 0, completed: true }).expect(200);
+      await complete().expect(200);
+      await request(app).post(admin).send({ label: 'Late' }).expect(409);
+    });
+
+    it('keeps the original status when history fails', async () => {
+      const failing = prisma.$extends({
+        query: { bookingStatusHistory: { async create() { throw new Error('History unavailable'); } } },
+      });
+      const { complete, read } = await setup(failing as unknown as PrismaClient);
+      await complete().expect(500);
+      expect(await read()).toMatchObject({ status: 'IN_PROGRESS', history: [] });
+    });
+
+    it('records a single completion when requests race', async () => {
+      const { complete, read } = await setup(prisma);
+      const replies = await Promise.all([complete(), complete()]);
+      expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+      expect(await read()).toMatchObject({
+        status: 'COMPLETED',
+        history: [{ status: 'COMPLETED', actor: role === 'crew' ? `STAFF:${staffA}` : 'DISPATCH' }],
+      });
+    });
+  });
 
   async function addCleaners(...names: string[]) {
     for (const displayName of names) {
