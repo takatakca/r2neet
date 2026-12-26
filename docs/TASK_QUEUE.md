@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-After visual approval, connect the checklist controls to readChecklist and syncChecklistTask. Show fresh data on conflict and require a new decision before saving again. Keep #74 open.
+Before enabling the checklist controls, confirm the staff account key and shared-device retention policy. After visual approval, connect the controls and require review on conflict. Keep #74 open.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

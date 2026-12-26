@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-PR #107 adds version checks to checklist edits. Two delayed replay cases returned 200 before the fix. Both now return 409 and preserve the later correction. See [API and verification](parity-checklist.md). No production action.
+PR #107 includes opt-in IndexedDB storage of pending checklist changes. Chromium retained an edit through restart, isolated scopes and protected concurrent tab edits. See [usage and verification](parity-checklist.md). No UI binding, automatic replay or release.
 
 ## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
 

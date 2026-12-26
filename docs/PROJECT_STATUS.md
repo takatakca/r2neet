@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-PR #107 includes per-task version checks, guarded completion and a client helper for conflict review. The helper has no UI binding or persistent offline queue. No live certification.
+PR #107 includes version checks, guarded completion, a client helper and offline storage for pending task edits. The module is not connected to the UI. Full offline checklist access and live acceptance are outstanding.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 

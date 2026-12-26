@@ -34,10 +34,46 @@ returns HTTP 409 with `CHECKLIST_INCOMPLETE` and leaves both status and history
 unchanged. Edits lock the booking row, so completion and unchecking cannot both
 succeed. Completed checklists remain readable and locked.
 
+## Offline pending edits
+
+The opt-in module in `web/src/lib/checklist-offline.ts` stores one pending
+completion choice per account, role, booking and task. It does not download or
+cache a checklist. Reopen a known task to recover its pending edit. This module
+has no UI, background worker, automatic replay or session side effects.
+
+Use a stable opaque account key from the authenticated staff context. Never
+supply a cookie, email, display name or shared fallback. Confirm the active
+account, role and assignment again before offering an edit for synchronization.
+The SHA-256 lookup key separates scopes within the browser. It is neither
+encryption nor a substitute for server authorization. Only a random edit ID,
+the original version and a boolean are stored as the value.
+
+1. Await `savePending(account, role, task, completed)`. Report success only after
+   commit. When updating an existing intent, pass its edit ID as the fifth
+   argument. A stale tab must reread the pending edit before attempting a change.
+2. On reconnection call `recoverPending(account, role, task)`. Use the returned
+   `observed` and `completed` in an explicit `syncChecklistTask` call. A refreshed
+   task may have a later version, which must never replace the offline version.
+3. Remove the matching edit with `removePending(account, role, task, editId)`
+   after confirmed success or explicit discard. A false result means that the
+   entry is missing or newer. Leave it alone. Network errors and conflicts keep
+   the pending intent. After reviewing a conflict, discard the previous intent
+   explicitly before recording a new decision on the fresh version.
+
+IndexedDB requires a supported browser and a secure context for the Web Crypto
+calls. Storage can be blocked, cleared or evicted. No fallback stores customer
+data elsewhere. Unacknowledged edits persist until removed or evicted. Resolve
+shared-device retention and identity binding before enabling the controls.
+
+Run `node scripts/verify-checklist-offline.mjs` with Playwright Chromium or set
+`CHROMIUM_PATH` to an installed Chromium executable. The script uses a temporary
+profile and synthetic data. It checks a full restart, disconnected reads and
+writes, stored fields, account boundaries, competing tabs and delayed receipts.
+
 ## Verification and remaining work
 
 Run the PostgreSQL tests matching `job completion` in tests/postgres.test.ts on
 an isolated migrated test database. They cover both roles, retries, failed
 history writes, assignment removal, stale updates and concurrent completion.
-The interface, templates, offline storage and production acceptance remain outside
+The interface, templates, full offline page access and production acceptance remain outside
 this API change. Keep #74 open.

@@ -104,7 +104,7 @@ export function readChecklist(role: ChecklistRole, bookingId: string) {
 
 // An offline edit must keep the version observed when the user made it.
 // On conflict return fresh state for review without replaying the write.
-export async function syncChecklistTask(role: ChecklistRole, observed: ChecklistTask, completed: boolean) {
+export async function syncChecklistTask(role: ChecklistRole, observed: Pick<ChecklistTask, 'id' | 'bookingId' | 'version'>, completed: boolean) {
   const { bookingId, id, version } = observed;
   const path = checklistPath(role, bookingId);
   try {

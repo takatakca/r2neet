@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — #74 — ChatGPT Astra / MATT
 
-The booking lock serializes edits and completion. Per-task versions distinguish a delayed replay from a current edit even after two opposite updates. Repeating the last saved value with the immediately preceding version is a no-op. A conflict prompts one uncached read and no automatic write.
+The booking lock serializes edits and completion. Per-task versions distinguish a delayed replay from a current edit even after two opposite updates. Repeating the last saved value with the immediately preceding version is a no-op. A conflict prompts one uncached read and no automatic write. Pending edits retain the first observed version. Compare the local edit ID in one IndexedDB transaction so delayed acknowledgements cannot remove a later edit.
 
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
