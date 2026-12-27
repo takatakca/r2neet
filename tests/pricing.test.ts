@@ -139,10 +139,11 @@ describe('TEST 7 — Product amounts', () => {
 describe('TEST 8 — One transport fee for a two-cleaner job', () => {
   it('charges $25 once, not $50', () => {
     const q = createQuote({
-      serviceOptionId: 'svc_basic_2x2',
+      serviceOptionId: BASIC_1x3,
       frequency: CleaningFrequency.ONE_TIME,
       productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
       // Two-employee job under the 2026-12-18 model: base + checkbox.
+      // (svc_basic_2x2 itself is closed to public booking since 2026-12-27.)
       extraCleaner: true,
     });
     expect(q.requiredStaffCount).toBe(2);
@@ -825,5 +826,110 @@ describe('Second employee checkbox (Matt 2026-12-18 18:02/18:03)', () => {
         extraCleaner: true,
       }),
     ).toThrow();
+  });
+});
+
+describe('Weekday promotions Mon/Wed/Sun non-cumulable (Matt 2026-12-27)', () => {
+  // 15:00Z = 10:00 America/Toronto (EST). Sun 2027-01-03, Mon 01-04,
+  // Tue 01-05, Wed 01-06.
+  const at = (day: string) => `2027-01-${day}T15:00:00.000Z`;
+  const basic3 = (startAt: string, extra: Record<string, unknown> = {}) =>
+    createQuote({
+      serviceOptionId: BASIC_1x3,
+      frequency: CleaningFrequency.ONE_TIME,
+      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+      transport: { distanceKm: 0 },
+      startAt,
+      ...extra,
+    } as never);
+
+  it('Basic 3h taxes included: Sunday 148.90, Monday 129.92, Wednesday 136.25', () => {
+    // Sunday: 110 -5% = 104.50 + 25.00 = 129.50; GST 6.48 + QST 12.92.
+    expect(basic3(at('03')).grandTotalCents).toBe(14890);
+    expect(basic3(at('03')).snapshot.promotionApplied?.code).toBe('DIMANCHE5');
+    // Monday: 110 -20% = 88.00 + 25.00 = 113.00; GST 5.65 + QST 11.27
+    // = 129.92 taxes included.
+    expect(basic3(at('04')).grandTotalCents).toBe(12992);
+    expect(basic3(at('04')).snapshot.promotionApplied?.code).toBe('LUNDI20');
+    // Wednesday: 110 -15% = 93.50 + 25.00 = 118.50; GST 5.93 + QST 11.82.
+    expect(basic3(at('06')).grandTotalCents).toBe(13625);
+    expect(basic3(at('06')).snapshot.promotionApplied?.code).toBe('MERCREDI15');
+  });
+
+  it('no weekday promotion on other days, nor without a visit day', () => {
+    expect(basic3(at('05')).grandTotalCents).toBe(15522);
+    expect(basic3(at('05')).snapshot.promotionApplied).toBeNull();
+    const noDay = createQuote({
+      serviceOptionId: BASIC_1x3,
+      frequency: CleaningFrequency.ONE_TIME,
+      productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+    });
+    expect(noDay.grandTotalCents).toBe(15522);
+    expect(noDay.snapshot.serviceWeekday).toBeNull();
+  });
+
+  it('weekday is the America/Toronto day, not the UTC day', () => {
+    // Monday 02:00Z is still Sunday evening in Toronto: Sunday -5% applies.
+    const q = basic3('2027-01-04T02:00:00.000Z');
+    expect(q.snapshot.serviceWeekday).toBe(0);
+    expect(q.snapshot.promotionApplied?.code).toBe('DIMANCHE5');
+    expect(q.grandTotalCents).toBe(14890);
+  });
+
+  it('never stacks with frequency: best single discount wins', () => {
+    // Weekly -25% beats Monday -20%: frequency only.
+    const weeklyMon = basic3(at('04'), { frequency: CleaningFrequency.WEEKLY });
+    expect(weeklyMon.firstVisit.appliedDiscount?.source).toBe('WEEKLY_FREQUENCY');
+    expect(weeklyMon.lines.find((l) => l.code === 'LUNDI20')).toBeUndefined();
+    expect(weeklyMon.grandTotalCents).toBe(12360);
+    // Monthly -10% loses to Monday -20%: weekday only, no frequency line.
+    const monthlyMon = basic3(at('04'), { frequency: CleaningFrequency.MONTHLY });
+    expect(monthlyMon.firstVisit.appliedDiscount?.source).toBe('LUNDI20');
+    expect(monthlyMon.lines.find((l) => l.code === 'MONTHLY_FREQUENCY')).toBeUndefined();
+    expect(monthlyMon.grandTotalCents).toBe(12992);
+    // Biweekly -15% ties Wednesday -15%: existing frequency outcome kept.
+    const biweeklyWed = basic3(at('06'), { frequency: CleaningFrequency.BIWEEKLY });
+    expect(biweeklyWed.firstVisit.appliedDiscount?.source).toBe('BIWEEKLY_FREQUENCY');
+    expect(biweeklyWed.lines.find((l) => l.code === 'MERCREDI15')).toBeUndefined();
+    expect(biweeklyWed.grandTotalCents).toBe(13625);
+  });
+
+  it('never stacks with BIENVENUE12: best single outcome wins', () => {
+    // Sunday -5% ($5.50) loses to the $12 products credit: credit kept,
+    // customer never pays more because a weekday promotion exists.
+    const sun = basic3(at('03'), { productSupplyOption: ProductSupplyType.R2NETTE_BASIC });
+    expect(sun.lines.find((l) => l.code === 'BIENVENUE12')!.subtotalCents).toBe(-1200);
+    expect(sun.lines.find((l) => l.code === 'DIMANCHE5')).toBeUndefined();
+    expect(sun.grandTotalCents).toBe(15522);
+    // Monday -20% ($22) beats the $12 credit: weekday only, products charged.
+    const mon = basic3(at('04'), { productSupplyOption: ProductSupplyType.R2NETTE_BASIC });
+    expect(mon.lines.find((l) => l.code === 'LUNDI20')!.subtotalCents).toBe(-2200);
+    expect(mon.lines.find((l) => l.code === 'BIENVENUE12')).toBeUndefined();
+    expect(mon.snapshot.promotionApplied?.code).toBe('LUNDI20');
+    expect(mon.grandTotalCents).toBe(14372);
+    // Monthly -10% + $12 credit ($23) beats Monday -20% ($22): both kept.
+    const monthlyMon = basic3(at('04'), {
+      frequency: CleaningFrequency.MONTHLY,
+      productSupplyOption: ProductSupplyType.R2NETTE_BASIC,
+    });
+    expect(monthlyMon.lines.find((l) => l.code === 'MONTHLY_FREQUENCY')).toBeDefined();
+    expect(monthlyMon.lines.find((l) => l.code === 'BIENVENUE12')).toBeDefined();
+    expect(monthlyMon.lines.find((l) => l.code === 'LUNDI20')).toBeUndefined();
+    expect(monthlyMon.grandTotalCents).toBe(14257);
+  });
+
+  it('2h services are closed to public booking (Matt 2026-12-27)', () => {
+    for (const id of ['svc_basic_2x2', 'svc_deep_2x2']) {
+      expect(getService(id).publiclyBookable).toBe(false);
+      expect(() =>
+        createQuote({
+          serviceOptionId: id,
+          frequency: CleaningFrequency.ONE_TIME,
+          productSupplyOption: ProductSupplyType.CLIENT_SUPPLIED,
+        }),
+      ).toThrow(ValidationError);
+    }
+    expect(SERVICES.filter((s) => s.active && s.publiclyBookable).map((s) => s.id))
+      .not.toContain('svc_basic_2x2');
   });
 });

@@ -146,6 +146,7 @@ export interface Quote {
   warningCodes?: string[];
   firstVisit?: VisitPricing;
   subsequentVisitPricingPreview?: VisitPricing;
+  snapshot?: { serviceStartAt?: string | null; serviceWeekday?: number | null };
 }
 
 export interface SavedAddress {
@@ -294,6 +295,8 @@ export const api = {
     addOns?: { id: string; quantity: number }[];
     extraCleaner?: boolean;
     promotionCode?: string;
+    /** Visit start: weekday promotions price from this day. */
+    startAt?: string;
   }) => call<{ quote: Quote }>('/api/v1/quotes', { method: 'POST', body: JSON.stringify(input) }),
 
   emailSignup: (email: string, locale: string) =>

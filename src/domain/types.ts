@@ -231,6 +231,8 @@ export interface Promotion {
   requiresCode?: boolean;
   /** Credit applies to the cleaning-products line only, never the service. */
   appliesToProducts?: boolean;
+  /** Local weekdays (0=Sun..6=Sat, America/Toronto) when eligible. Null/absent = any day. */
+  eligibleWeekdays?: number[] | null;
   active: boolean;
   ownerReviewRequired: boolean;
   description: string;
@@ -346,6 +348,10 @@ export interface QuoteSnapshot {
   /** Optional extra cleaner (+$35/hour, max 2 total). Null when not chosen. */
   extraCleaner: { hours: number; rateCentsPerHour: Cents; amountCents: Cents } | null;
   promotionApplied: { id: string; code: string; amountCents: Cents } | null;
+  /** Service start the quote was priced for (weekday promos), if known. */
+  serviceStartAt?: string | null;
+  /** America/Toronto weekday (0=Sun..6=Sat) of serviceStartAt, if known. */
+  serviceWeekday?: number | null;
   taxRates: { code: string; rate: MicroPercent; compounding: TaxCompounding }[];
   grandTotalCents: Cents;
 }

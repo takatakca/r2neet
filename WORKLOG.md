@@ -1,5 +1,7 @@
 # Work log
 
+- 2026-12-27 | Taktak | fix/promo-semaine-non-cumulable-20261227 → PR | active | Matt 10:31/10:33 EST: promos lundi -20/mercredi -15/dimanche -5 non cumulables (best single vs fréquence + BIENVENUE12), confirmation client BOOKING_CONFIRMED courriel+texto, 2h fermé API, layout mobile hero/booking/3 étapes + bulle aide/cookie ne couvrent plus; PR #107 HOLD intouchée, rollback bd69d05c | tests locaux 100% + typecheck + build → PR → CI verte → merge → déploiement unique → preuve live + réservation TEST annulée
+
 - 2026-12-25 | Codex / TAKATAK | docs/c3-105-deployed-20261225 → PR #106 | recette PostgreSQL isolée | limiter l’annulation récurrente au jour local et à la filiation vérifiée, sérialiser le worker et le saut | vérifier la CI de la tête exacte avant décision de fusion
 
 - 2026-12-25 | Claude Sonnet 5.6, lane C3 | fix/reject-past-booking-times-20261225 → PR #105 | done | Refuser une heure passée au report et à la réservation temporaire; heure illisible = 400 au lieu de 500 | Fusionné 56f686b1, déployé et vérifié (Deploy 51852524193). Suite : skipOccurrence, à prouver par test

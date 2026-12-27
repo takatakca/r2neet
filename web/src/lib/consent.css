@@ -26,3 +26,14 @@
   .privacy-ghost{min-height:46px}
   .privacy-link{min-height:46px}
 }
+
+/* Matt 2026-12-27: cookie choices small at the bottom on mobile,
+   never covering content or a CTA. Nothing removed. */
+@media(max-width:640px){
+  .privacy-manage{left:8px;padding:3px 8px;font-size:10.5px;border-radius:7px 7px 0 0}
+  .privacy-banner{padding:8px 12px calc(8px + env(safe-area-inset-bottom));gap:6px 10px}
+  .privacy-text{font-size:12px;line-height:1.35}
+  .privacy-actions button{min-height:40px}
+  .privacy-accept{min-height:42px;font-size:14px}
+  .privacy-ghost,.privacy-link{min-height:42px}
+}

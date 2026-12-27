@@ -505,3 +505,51 @@ export async function notifyOwnerNewBooking(
     : null;
   return { email, sms };
 }
+
+/**
+ * Tell the customer their booking is confirmed (Matt 2026-12-27): email
+ * when an address is on file, SMS when a phone is on file. One message per
+ * booking per channel (dedupe key). Unconfigured providers record
+ * SUPPRESSED through NotificationService — never a fake send.
+ */
+export async function notifyCustomerBookingConfirmed(
+  notifications: NotificationService,
+  input: {
+    bookingId: string;
+    customerId: string;
+    email?: string | null;
+    phoneE164?: string | null;
+    locale?: 'en' | 'fr';
+    vars: TemplateVars;
+  },
+): Promise<{
+  email: { sent: boolean; reason?: string } | null;
+  sms: { sent: boolean; reason?: string } | null;
+}> {
+  const locale = input.locale ?? 'fr';
+  const email = input.email
+    ? await notifications.notify({
+        template: 'BOOKING_CONFIRMED',
+        channel: 'EMAIL',
+        recipient: input.email,
+        customerId: input.customerId,
+        bookingId: input.bookingId,
+        locale,
+        vars: input.vars,
+        dedupeKey: `BOOKING_CONFIRMED:EMAIL:${input.bookingId}`,
+      })
+    : null;
+  const sms = input.phoneE164
+    ? await notifications.notify({
+        template: 'BOOKING_CONFIRMED',
+        channel: 'SMS',
+        recipient: input.phoneE164,
+        customerId: input.customerId,
+        bookingId: input.bookingId,
+        locale,
+        vars: input.vars,
+        dedupeKey: `BOOKING_CONFIRMED:SMS:${input.bookingId}`,
+      })
+    : null;
+  return { email, sms };
+}

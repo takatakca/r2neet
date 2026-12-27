@@ -999,4 +999,30 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
     expect(rq).toContain('if (seq !== quoteSeq) return;');
   });
 
+
+  it('layout 2026-12-27: hero+offre, Quel type de ménage, 3 étapes, rien enlevé', () => {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../web/src/lib/main.ts', import.meta.url), 'utf8');
+    // Exact order: blue hero, booking choice, 3 steps, then the rest.
+    const order = ['<section class="landing-hero">', '<section class="booking wrap" id="book">', '<section class="landing-how" id="howItWorks">', '<section class="commercial-teaser wrap">', '<section class="reviews wrap" id="reviewsSection" hidden>']
+      .map((marker) => html.indexOf(marker));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Section inventory unchanged: reorder only, nothing removed.
+    expect(html.match(/<section[^>]*>/g)).toHaveLength(5);
+    // Weekday promo inside the blue hero, above the new-client offer card.
+    expect(html.indexOf('landing-promotion promo-week')).toBeGreaterThan(html.indexOf('<section class="landing-hero">'));
+    expect(html.indexOf('landing-promotion promo-week')).toBeLessThan(html.indexOf('id="promoCard"'));
+    expect(translate('fr', 'promoWeek.title')).toContain('Lundi');
+    expect(translate('en', 'promoWeek.title')).toContain('Monday');
+    expect(translate('es', 'promoWeek.title')).toContain('Lunes');
+    expect(translate('fr', 'promoWeek.cta')).toBe(
+      'Réservez en ligne dès maintenant votre service — aucune carte de crédit nécessaire.',
+    );
+    // Booking sends the visit day and re-prices when it changes.
+    expect(main).toContain('startAt: S.slotStartAt ?? undefined');
+    expect(main).toContain('quote.snapshot?.serviceStartAt !== S.slotStartAt');
+    // Help bubble shrunk on mobile so it never covers content/CTA.
+    expect(html).toContain('.help-fab{right:10px;padding:8px 11px;font-size:12px');
+  });
 });
