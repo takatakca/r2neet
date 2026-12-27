@@ -383,7 +383,7 @@ function serviceDisplayName(s: ServiceOption): string {
 
 /**
  * One client option per duration. Where a duration existed at two crew
- * sizes (3 h: 1 cleaner $110 / 2 cleaners $200 Basic), the client sees the
+ * sizes (3 h: 1 cleaner $105 / 2 cleaners $210 Basic), the client sees the
  * duration once at the existing 1-cleaner price; dispatch decides crew.
  * Matt 2026-12-19 removed the 2-hour Basic/Deep choice: 3 h and 4 h only.
  */
@@ -464,7 +464,10 @@ function serviceOptionsHtml(familyId: string): string {
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
-    '</div>'
+    '</div>' +
+    (familyId === 'cat_basic' || familyId === 'cat_deep'
+      ? `<p class="pricing-note">${esc(t('pricing.note'))}</p>`
+      : '')
   );
 }
 

@@ -66,9 +66,12 @@ const BASIC_PRODUCTS = [ProductSupplyType.CLIENT_SUPPLIED, ProductSupplyType.R2N
 const DEEP_PRODUCTS = [ProductSupplyType.CLIENT_SUPPLIED, ProductSupplyType.R2NETTE_DEEP];
 
 /**
- * Catalogue migrated 1:1 from the live Setmore page.
- * Prices are preserved exactly. Names are normalized so a 2-cleaner × 2-hour
- * job is never displayed as a "4 hour" appointment.
+ * Hourly pricing (Matt 2026-12-27 10:53 EST): Basic $35/h, Deep $45/h,
+ * 3 h minimum, $5 off the 4th hour. Basic 3 h = $105, 4 h = $135
+ * (4th hour $30); Deep 3 h = $135, 4 h = $175 (4th hour $40), before
+ * taxes. Two-cleaner options are twice the one-cleaner price. Names are
+ * normalized so a 2-cleaner × 2-hour job is never displayed as a "4 hour"
+ * appointment.
  */
 export const SERVICES: ServiceOption[] = [
   /* ---------------- BASIC ---------------- */
@@ -84,7 +87,7 @@ export const SERVICES: ServiceOption[] = [
     },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(110),
+    basePriceCents: dollars(105),
     appointmentDurationMinutes: 180,
     requiredStaffCount: 1,
     labourMinutes: 180,
@@ -97,6 +100,27 @@ export const SERVICES: ServiceOption[] = [
     sortOrder: 1,
   },
   {
+    id: 'svc_basic_1x4',
+    slug: 'basic-1-cleaner-4-hours',
+    categoryId: 'cat_basic',
+    legacySetmoreName: '',
+    name: { en: 'Basic Cleaning — 1 Cleaner × 4 Hours', fr: 'Ménage de base — 1 personne × 4 heures' },
+    shortDescription: { en: 'Kitchen, bathrooms, floors, dusting and surfaces.', fr: 'Cuisine, salles de bain, planchers, époussetage et surfaces.' },
+    pricingMode: ServicePricingMode.FIXED,
+    durationMode: ServiceDurationMode.FIXED,
+    basePriceCents: dollars(135),
+    appointmentDurationMinutes: 240,
+    requiredStaffCount: 1,
+    labourMinutes: 240,
+    productSupplyMode: ProductSupplyMode.REQUIRED_SELECTION,
+    allowedProductOptions: BASIC_PRODUCTS,
+    allowedFrequencies: ALL_FREQUENCIES,
+    taxable: true,
+    active: true,
+    publiclyBookable: true,
+    sortOrder: 2,
+  },
+  {
     id: 'svc_basic_2x3',
     slug: 'basic-2-cleaners-3-hours',
     categoryId: 'cat_basic',
@@ -105,7 +129,7 @@ export const SERVICES: ServiceOption[] = [
     shortDescription: { en: '6 total labour-hours.', fr: '6 heures-personne au total.' },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(200),
+    basePriceCents: dollars(210),
     appointmentDurationMinutes: 180,
     requiredStaffCount: 2,
     labourMinutes: 360,
@@ -148,7 +172,7 @@ export const SERVICES: ServiceOption[] = [
     shortDescription: { en: '8 total labour-hours.', fr: '8 heures-personne au total.' },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(260),
+    basePriceCents: dollars(270),
     appointmentDurationMinutes: 240,
     requiredStaffCount: 2,
     labourMinutes: 480,
@@ -174,7 +198,7 @@ export const SERVICES: ServiceOption[] = [
     },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(115),
+    basePriceCents: dollars(135),
     appointmentDurationMinutes: 180,
     requiredStaffCount: 1,
     labourMinutes: 180,
@@ -187,6 +211,27 @@ export const SERVICES: ServiceOption[] = [
     sortOrder: 5,
   },
   {
+    id: 'svc_deep_1x4',
+    slug: 'deep-1-cleaner-4-hours',
+    categoryId: 'cat_deep',
+    legacySetmoreName: '',
+    name: { en: 'Deep Cleaning — 1 Cleaner × 4 Hours', fr: 'Grand ménage — 1 personne × 4 heures' },
+    shortDescription: { en: 'Detailed cleaning including build-up, edges and fixtures.', fr: 'Nettoyage en profondeur incluant accumulation, rebords et accessoires.' },
+    pricingMode: ServicePricingMode.FIXED,
+    durationMode: ServiceDurationMode.FIXED,
+    basePriceCents: dollars(175),
+    appointmentDurationMinutes: 240,
+    requiredStaffCount: 1,
+    labourMinutes: 240,
+    productSupplyMode: ProductSupplyMode.REQUIRED_SELECTION,
+    allowedProductOptions: DEEP_PRODUCTS,
+    allowedFrequencies: ALL_FREQUENCIES,
+    taxable: true,
+    active: true,
+    publiclyBookable: true,
+    sortOrder: 7,
+  },
+  {
     id: 'svc_deep_2x3',
     slug: 'deep-2-cleaners-3-hours',
     categoryId: 'cat_deep',
@@ -195,7 +240,7 @@ export const SERVICES: ServiceOption[] = [
     shortDescription: { en: '6 total labour-hours.', fr: '6 heures-personne au total.' },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(230),
+    basePriceCents: dollars(270),
     appointmentDurationMinutes: 180,
     requiredStaffCount: 2,
     labourMinutes: 360,
@@ -216,7 +261,7 @@ export const SERVICES: ServiceOption[] = [
     shortDescription: { en: '4 total labour-hours.', fr: '4 heures-personne au total.' },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(130),
+    basePriceCents: dollars(180),
     appointmentDurationMinutes: 120,
     requiredStaffCount: 2,
     labourMinutes: 240,
@@ -228,8 +273,6 @@ export const SERVICES: ServiceOption[] = [
     // Matt 2026-12-27: 2 h appointments are closed to public booking.
     publiclyBookable: false,
     sortOrder: 7,
-    migrationReviewNote:
-      'Deep Cleaning — 2 Cleaners × 2 Hours currently costs $130. Preserve price pending owner confirmation.',
   },
   {
     id: 'svc_deep_2x4',
@@ -240,7 +283,7 @@ export const SERVICES: ServiceOption[] = [
     shortDescription: { en: '8 total labour-hours.', fr: '8 heures-personne au total.' },
     pricingMode: ServicePricingMode.FIXED,
     durationMode: ServiceDurationMode.FIXED,
-    basePriceCents: dollars(260),
+    basePriceCents: dollars(350),
     appointmentDurationMinutes: 240,
     requiredStaffCount: 2,
     labourMinutes: 480,
@@ -251,8 +294,6 @@ export const SERVICES: ServiceOption[] = [
     active: true,
     publiclyBookable: true,
     sortOrder: 8,
-    migrationReviewNote:
-      'Deep Cleaning — 2 Cleaners × 4 Hours is priced at $260, identical to Basic 2 Cleaners × 4 Hours. Preserve legacy price pending owner review.',
   },
 
   /* ---------------- OTHER ---------------- */

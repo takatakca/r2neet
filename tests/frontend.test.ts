@@ -949,24 +949,24 @@ describe('second-employee pop-up offer (Matt 2026-12-18 18:59/19:00)', () => {
   });
 
   it('live re-proof 2026-12-19 07:30: Deep tap reprices without duration tap', () => {
-    // Catalogue shape: Basic 3h $110 / Deep 3h $115 (4h $260 both).
+    // Catalogue shape (Matt 2026-12-27): Basic 3h $105 / 4h $135, Deep 3h $135 / 4h $175.
     const options = [
-      { id: 'svc_basic_1x3', categoryId: 'cat_basic', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 11000 },
-      { id: 'svc_basic_1x4', categoryId: 'cat_basic', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 26000 },
-      { id: 'svc_deep_1x3', categoryId: 'cat_deep', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 11500 },
-      { id: 'svc_deep_1x4', categoryId: 'cat_deep', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 26000 },
+      { id: 'svc_basic_1x3', categoryId: 'cat_basic', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 10500 },
+      { id: 'svc_basic_1x4', categoryId: 'cat_basic', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 13500 },
+      { id: 'svc_deep_1x3', categoryId: 'cat_deep', appointmentDurationMinutes: 180, requiredStaffCount: 1, basePriceCents: 13500 },
+      { id: 'svc_deep_1x4', categoryId: 'cat_deep', appointmentDurationMinutes: 240, requiredStaffCount: 1, basePriceCents: 17500 },
     ];
     const basic3 = options[0]!;
-    // Simulate the tap sequence: Basic 3h chosen (total $155.22 live),
+    // Simulate the tap sequence: Basic 3h chosen (total $149.47 live),
     // Deep card open on a narrow screen, tap Deep — NO duration tap.
     expect(shouldCloseOpenFamily(true, 'cat_deep', 'cat_deep', basic3)).toBe(false);
     const target = familySwitchTarget(options, basic3, 'cat_deep');
     expect(target?.id).toBe('svc_deep_1x3');
-    // Same other lines as live ($25.00): 135.00 -> $155.22 Basic,
-    // 140.00 -> $160.97 Deep with GST 5% + QST 9.975%.
+    // Same other lines as live ($25.00): 130.00 -> $149.47 Basic,
+    // 160.00 -> $183.96 Deep with GST 5% + QST 9.975%.
     const total = (base: number) => Math.round((base + 2500) * 1.14975);
-    expect(total(basic3.basePriceCents)).toBe(15522);
-    expect(total(target!.basePriceCents)).toBe(16097);
+    expect(total(basic3.basePriceCents)).toBe(14947);
+    expect(total(target!.basePriceCents)).toBe(18396);
     // Reverse switch and same-family tap behave: back to Basic 3h,
     // and tapping the open card of the chosen family still closes it.
     expect(familySwitchTarget(options, target, 'cat_basic')?.id).toBe('svc_basic_1x3');
