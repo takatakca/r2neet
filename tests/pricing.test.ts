@@ -368,7 +368,7 @@ describe('TEST 22 — Quote snapshot immutability', () => {
 });
 
 describe('TEST 23 — Hourly pricing (Matt 2026-12-27 10:53 EST)', () => {
-  it('Basic $35/h, Deep $45/h, $5 off the 4th hour, 2 cleaners = 2×', () => {
+  it('Basic $35/h, Deep $45/h, $5 off the 4-hour package, 2 cleaners = 2×', () => {
     expect(getService('svc_basic_1x3').basePriceCents).toBe(10500);
     expect(getService('svc_basic_1x4').basePriceCents).toBe(13500);
     expect(getService('svc_deep_1x3').basePriceCents).toBe(13500);

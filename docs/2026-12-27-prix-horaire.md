@@ -1,13 +1,13 @@
 # Prix horaire 35 $/45 $ — Matt 2026-12-27 10:53 EST
 
 Ordre Matt : ménage de base 35 $/heure, grand ménage 45 $/heure, 3 heures,
-rabais de 5 $ sur la 4e heure. Avant taxes; les annonces montrent « + taxes »,
+5 $ de rabais sur le 4 heures (total, pas par heure). Avant taxes; les annonces montrent « + taxes »,
 le site calcule les taxes exactes avant la confirmation.
 
 ## Catalogue (avant taxes)
 
-- Base 1 personne : 3 h = 105 $ · 4 h = 135 $ (4e heure 30 $)
-- Grand ménage 1 personne : 3 h = 135 $ · 4 h = 175 $ (4e heure 40 $)
+- Base 1 personne : 3 h = 105 $ · 4 h = 140 − 5 = 135 $
+- Grand ménage 1 personne : 3 h = 135 $ · 4 h = 180 − 5 = 175 $
 - Options 1 personne 4 h ajoutées : `svc_basic_1x4`, `svc_deep_1x4`
   (le booking affiche une option par durée, la moins d'employés d'abord,
   donc 4 h montre maintenant le prix 1 personne).

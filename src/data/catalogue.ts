@@ -67,8 +67,9 @@ const DEEP_PRODUCTS = [ProductSupplyType.CLIENT_SUPPLIED, ProductSupplyType.R2NE
 
 /**
  * Hourly pricing (Matt 2026-12-27 10:53 EST): Basic $35/h, Deep $45/h,
- * 3 h minimum, $5 off the 4th hour. Basic 3 h = $105, 4 h = $135
- * (4th hour $30); Deep 3 h = $135, 4 h = $175 (4th hour $40), before
+ * 3 h minimum, $5 off the 4-hour package in total (not per hour).
+ * Basic 3 h = $105, 4 h = $140 − $5 = $135; Deep 3 h = $135,
+ * 4 h = $180 − $5 = $175, before
  * taxes. Two-cleaner options are twice the one-cleaner price. Names are
  * normalized so a 2-cleaner × 2-hour job is never displayed as a "4 hour"
  * appointment.
