@@ -773,6 +773,76 @@ d('HTTP API', () => {
     expect(await prisma.booking.count()).toBe(1);
   });
 
+  it('weekday promo: Monday quote, Tuesday hold reprices 409, Monday booking confirms client', async () => {
+    const cookie = await login('514 825 2825');
+    const addressId = await addressFor(cookie);
+    // Next Monday at least two days out, 10:00 America/Toronto; Tuesday after.
+    const cursor = new Date(Date.now() + 2 * 86400000);
+    while (cursor.getUTCDay() !== 1) cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const monday = localToUtc(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, cursor.getUTCDate(), 10 * 60);
+    const tuesday = new Date(monday.getTime() + 86400000);
+
+    const quote = await request(app)
+      .post('/api/v1/quotes')
+      .set('Cookie', cookie)
+      .send({
+        serviceOptionId: 'svc_basic_1x3',
+        frequency: 'ONE_TIME',
+        productSupplyOption: 'CLIENT_SUPPLIED',
+        distanceKm: 0,
+        startAt: monday.toISOString(),
+      });
+    expect(quote.status).toBe(200);
+    // 110 -20% + 25 = 113.00 pre-tax; GST/QST included = 129.92.
+    expect(quote.body.quote.grandTotalCents).toBe(12992);
+
+    const tueHold = await request(app)
+      .post('/api/v1/booking-holds')
+      .set('Cookie', cookie)
+      .send({ quoteId: quote.body.quote.id, startAt: tuesday.toISOString() });
+    expect(tueHold.status).toBe(201);
+    const mismatch = await request(app)
+      .post('/api/v1/bookings')
+      .set('Cookie', cookie)
+      .send({ holdId: tueHold.body.hold.id, quoteId: quote.body.quote.id, addressId });
+    expect(mismatch.status).toBe(409);
+    expect(mismatch.body.error.code).toBe('QUOTE_REPRICE_REQUIRED');
+    expect(await prisma.booking.count()).toBe(0);
+
+    const monHold = await request(app)
+      .post('/api/v1/booking-holds')
+      .set('Cookie', cookie)
+      .send({ quoteId: quote.body.quote.id, startAt: monday.toISOString() });
+    expect(monHold.status).toBe(201);
+    const booking = await request(app)
+      .post('/api/v1/bookings')
+      .set('Cookie', cookie)
+      .send({ holdId: monHold.body.hold.id, quoteId: quote.body.quote.id, addressId, paymentChoice: 'interac' });
+    expect(booking.status).toBe(201);
+    expect(booking.body.booking.grandTotalCents).toBe(12992);
+
+    // Owner alert + customer BOOKING_CONFIRMED email/SMS rows exist
+    // (SUPPRESSED when providers are unconfigured, never fake-sent).
+    const rows = await prisma.notification.findMany({
+      where: { bookingId: booking.body.booking.id },
+      orderBy: { dedupeKey: 'asc' },
+    });
+    expect(rows.map((r) => r.dedupeKey)).toEqual([
+      `BOOKING_CONFIRMED:EMAIL:${booking.body.booking.id}`,
+      `BOOKING_CONFIRMED:SMS:${booking.body.booking.id}`,
+      `OWNER_NEW_BOOKING:EMAIL:${booking.body.booking.id}`,
+    ]);
+  });
+
+  it('2h services are absent from the public catalogue', async () => {
+    const res = await request(app).get('/api/v1/services');
+    expect(res.status).toBe(200);
+    const ids = res.body.services.map((s: { id: string }) => s.id);
+    expect(ids).not.toContain('svc_basic_2x2');
+    expect(ids).not.toContain('svc_deep_2x2');
+    expect(ids).toContain('svc_basic_1x3');
+  });
+
   /* ---------------- integrations ---------------- */
 
   it('does not publish missing secret names on a public route', async () => {

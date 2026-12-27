@@ -82,6 +82,7 @@ export class QuoteRevalidator {
       addOns?: { id: string; quantity: number }[];
       promotionCode?: string | null;
       extraCleaner?: boolean;
+      startAt?: string | null;
     };
 
     const fresh = createQuote({
@@ -92,6 +93,7 @@ export class QuoteRevalidator {
       extraCleaner: snap.extraCleaner === true,
       transport: { distanceKm: snap.distanceKm ?? 0 },
       promotionCode: snap.promotionCode ?? null,
+      startAt: snap.startAt ?? null,
       eligibility: {
         customerId,
         familyRedemptions: redemptions,

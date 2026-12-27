@@ -135,7 +135,8 @@ export const SERVICES: ServiceOption[] = [
     allowedFrequencies: ALL_FREQUENCIES,
     taxable: true,
     active: true,
-    publiclyBookable: true,
+    // Matt 2026-12-27: 2 h appointments are closed to public booking.
+    publiclyBookable: false,
     sortOrder: 3,
   },
   {
@@ -224,7 +225,8 @@ export const SERVICES: ServiceOption[] = [
     allowedFrequencies: ALL_FREQUENCIES,
     taxable: true,
     active: true,
-    publiclyBookable: true,
+    // Matt 2026-12-27: 2 h appointments are closed to public booking.
+    publiclyBookable: false,
     sortOrder: 7,
     migrationReviewNote:
       'Deep Cleaning — 2 Cleaners × 2 Hours currently costs $130. Preserve price pending owner confirmation.',

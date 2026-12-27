@@ -1,5 +1,15 @@
 # R2NETTE — Agent handoff
 
+## 27 décembre 2026 — Taktak — promos semaine non cumulables + layout Matt
+
+- Base `main bd69d05c`, PR #107 HOLD intouchée, branche `fix/promo-semaine-non-cumulable-20261227`. Détail signé : `docs/2026-12-27-promo-semaine-layout.md`.
+- Lundi −20/mercredi −15/dimanche −5 (America/Toronto), meilleur rabais unique global vs fréquence + BIENVENUE12; `startAt` quote + revalidation booking 409 si jour différent. Basic 3 h taxes incluses : dim 148,90 / lun 129,92 / mer 136,25.
+- Confirmation client BOOKING_CONFIRMED courriel+texto à la réservation; alerte proprio existante (env à prouver par TEST). 2 h (`svc_basic_2x2`, `svc_deep_2x2`) fermé au public.
+- Layout mobile réordonné seulement, rien enlevé (5 sections avant/après, 0 ligne retirée) : menu, hero bleu + offre, Quel type de ménage, 3 étapes, reste. Bulle aide/cookie réduites mobile.
+- Local : tsc + builds verts, 1070/1070 tests, invariants 34/34. Suite : CI exacte → fusion → déploiement unique → preuve live + TEST annulée. Rollback `bd69d05c`.
+
+— Taktak
+
 ## 25 décembre 2026 — Codex / TAKATAK — saut d’une visite récurrente
 
 - La PR #106 reprend le contrôle sur `main 56f686b1`. Le saut valide une date civile et identifie la visite dans le fuseau du plan. L’annulation exige l’historique de création exact du plan et un statut encore annulable.

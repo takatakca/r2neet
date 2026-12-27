@@ -17,6 +17,13 @@ import {
  * credit toward cleaning products ($13.80 with GST/QST), resolved
  * separately by resolveProductsCredit() against the products line.
  *
+ * Weekday promotions (Matt 2026-12-27: Monday -20%, Wednesday -15%,
+ * Sunday -5%, America/Toronto visit day) NEVER stack. The single best
+ * outcome wins overall: weekday promo alone, versus the existing
+ * frequency discount + first-service products credit together. Ties keep
+ * the existing frequency/credit outcome, so a customer never pays more
+ * because a weekday promotion exists.
+ *
  * Service discounts apply to the base cleaning line only — never to
  * transportation, mileage, add-ons or tax.
  */
@@ -43,6 +50,8 @@ export interface DiscountResolution {
   appliedPromotion: Promotion | null;
   appliedCandidates: DiscountCandidate[];
   promotionDiscountCents: Cents;
+  /** True when a weekday promotion won and the products credit must be suppressed. */
+  suppressProductsCredit: boolean;
 }
 
 function promotionEligible(
@@ -50,8 +59,17 @@ function promotionEligible(
   service: ServiceOption,
   eligibility: CustomerEligibility,
   couponCode?: string | null,
+  serviceWeekday?: number | null,
 ): { eligible: boolean; reason: string } {
   if (!promo.active) return { eligible: false, reason: 'promotion is inactive' };
+  if (
+    promo.eligibleWeekdays &&
+    (serviceWeekday === null ||
+      serviceWeekday === undefined ||
+      !promo.eligibleWeekdays.includes(serviceWeekday))
+  ) {
+    return { eligible: false, reason: 'weekday promotion — not this day' };
+  }
   if (promo.requiresCode && couponCode?.trim().toUpperCase() !== promo.code) {
     return { eligible: false, reason: 'promotion code not presented' };
   }
@@ -105,6 +123,14 @@ export function resolveDiscount(params: {
   eligibility: CustomerEligibility;
   isFirstVisit: boolean;
   couponCode?: string | null;
+  /** America/Toronto weekday of the visit (0=Sun..6=Sat); null = day unknown. */
+  serviceWeekday?: number | null;
+  /**
+   * First-service products credit (BIENVENUE12) the customer would get on
+   * this quote, in cents. A weekday promotion must beat frequency + this
+   * credit combined to apply, and then suppresses the credit.
+   */
+  competingProductsCreditCents?: Cents;
 }): DiscountResolution {
   const { service, baseServiceCents, frequencyRule, promotions, eligibility, isFirstVisit } = params;
   const candidates: DiscountCandidate[] = [];
@@ -138,7 +164,7 @@ export function resolveDiscount(params: {
       });
       continue;
     }
-    const { eligible, reason } = promotionEligible(promo, service, eligibility, params.couponCode);
+    const { eligible, reason } = promotionEligible(promo, service, eligibility, params.couponCode, params.serviceWeekday);
     candidates.push({
       source: promo.code,
       label: promo.name.en,
@@ -153,14 +179,36 @@ export function resolveDiscount(params: {
     });
   }
 
-  // 3. Frequency discount always applies; best promotion stacks on top.
+  // 3. Frequency discount always applies; best non-weekday promotion stacks
+  //    on top. A weekday promotion is the exception (Matt 2026-12-27): it
+  //    never stacks, so it applies ALONE only when it beats frequency +
+  //    best other promotion + the competing products credit combined.
   const frequencyCandidate = candidates.find((c) => c.source.endsWith('_FREQUENCY') && c.eligible && c.amountCents > 0) ?? null;
+  const isWeekdayPromo = (c: DiscountCandidate) =>
+    (promotions.find((p) => p.code === c.source)?.eligibleWeekdays?.length ?? 0) > 0;
   let promotionWinner: DiscountCandidate | null = null;
+  let weekdayWinner: DiscountCandidate | null = null;
   for (const candidate of candidates) {
     if (candidate.source.endsWith('_FREQUENCY') || !candidate.eligible || candidate.amountCents <= 0) continue;
-    if (!promotionWinner || candidate.amountCents > promotionWinner.amountCents) promotionWinner = candidate;
+    if (isWeekdayPromo(candidate)) {
+      if (!weekdayWinner || candidate.amountCents > weekdayWinner.amountCents) weekdayWinner = candidate;
+    } else if (!promotionWinner || candidate.amountCents > promotionWinner.amountCents) {
+      promotionWinner = candidate;
+    }
   }
-  const applied = [frequencyCandidate, promotionWinner].filter((c): c is DiscountCandidate => c !== null);
+  const baselineCents =
+    (frequencyCandidate?.amountCents ?? 0) +
+    (promotionWinner?.amountCents ?? 0) +
+    (params.competingProductsCreditCents ?? 0);
+  const weekdayWins = weekdayWinner !== null && weekdayWinner.amountCents > baselineCents;
+  if (weekdayWinner && !weekdayWins) {
+    weekdayWinner.reason =
+      'weekday promotion not applied — frequency/products credit saves more (non-cumulable)';
+  }
+  if (weekdayWins) promotionWinner = weekdayWinner;
+  const applied = weekdayWins
+    ? [weekdayWinner!]
+    : [frequencyCandidate, promotionWinner].filter((c): c is DiscountCandidate => c !== null);
   for (const candidate of applied) candidate.applied = true;
   const discountCents = Math.min(baseServiceCents, applied.reduce((sum, c) => sum + c.amountCents, 0));
   const winner: DiscountCandidate | null = applied.length === 0 ? null : applied.length === 1 ? applied[0]! : {
@@ -171,7 +219,9 @@ export function resolveDiscount(params: {
     amountCents: discountCents,
     eligible: true,
     applied: true,
-    reason: 'frequency discount plus best service promotion',
+    reason: weekdayWins
+      ? 'weekday promotion alone (non-cumulable)'
+      : 'frequency discount plus best service promotion',
   };
   const appliedPromotion =
     promotionWinner === null ? null : (promotions.find((p) => p.code === promotionWinner!.source) ?? null);
@@ -180,10 +230,16 @@ export function resolveDiscount(params: {
     candidates,
     winner,
     discountCents,
-    provisional: appliedPromotion !== null && eligibility.customerId === null,
+    // Only identity-bound offers are provisional for a guest. A weekday
+    // promotion depends on the visit day, not on who the customer is.
+    provisional:
+      appliedPromotion !== null &&
+      eligibility.customerId === null &&
+      (appliedPromotion.family !== null || appliedPromotion.firstBookingOnly),
     appliedPromotion,
     appliedCandidates: applied,
     promotionDiscountCents: promotionWinner?.amountCents ?? 0,
+    suppressProductsCredit: weekdayWins,
   };
 }
 
@@ -207,12 +263,13 @@ export function resolveProductsCredit(params: {
   eligibility: CustomerEligibility;
   productChargeCents: Cents;
   couponCode?: string | null;
+  serviceWeekday?: number | null;
 }): ProductsCreditResolution {
   const none: ProductsCreditResolution = { promotion: null, amountCents: 0, provisional: false };
   if (params.productChargeCents <= 0) return none;
   for (const promo of params.promotions) {
     if (!promo.appliesToProducts) continue;
-    const { eligible } = promotionEligible(promo, params.service, params.eligibility, params.couponCode);
+    const { eligible } = promotionEligible(promo, params.service, params.eligibility, params.couponCode, params.serviceWeekday);
     if (!eligible) continue;
     return {
       promotion: promo,

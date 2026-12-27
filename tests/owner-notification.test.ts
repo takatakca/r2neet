@@ -3,6 +3,7 @@ import {
   NotificationService,
   FakeNotificationProvider,
   notifyOwnerNewBooking,
+  notifyCustomerBookingConfirmed,
   ownerNotificationTargets,
   render,
 } from '../src/notifications/notification-service.js';
@@ -98,6 +99,45 @@ describe('owner new-booking alert', () => {
     const svc = new NotificationService(prisma as never, {});
     const res = await notifyOwnerNewBooking(svc, { bookingId: 'b3', vars }, {});
     expect(res.email).toEqual({ sent: false, reason: 'NOT_CONFIGURED' });
+    expect(prisma.rows[0]!.status).toBe('SUPPRESSED');
+  });
+});
+
+describe('customer booking confirmation (Matt 2026-12-27)', () => {
+  it('emails and texts the customer once, deduped per booking/channel', async () => {
+    const prisma = fakePrisma();
+    const email = new FakeNotificationProvider('EMAIL');
+    const sms = new FakeNotificationProvider('SMS');
+    const svc = new NotificationService(prisma as never, { EMAIL: email, SMS: sms });
+    const input = {
+      bookingId: 'b-client-1',
+      customerId: 'c1',
+      email: 'cliente@example.com',
+      phoneE164: '+15140000000',
+      locale: 'fr' as const,
+      vars: { firstName: 'Cliente', bookingNumber: 'R2N-2026-0002', when: 'lundi', address: '6280 Somerled', amount: '129.92 $ CAD' },
+    };
+    const res = await notifyCustomerBookingConfirmed(svc, input);
+    expect(res.email?.sent).toBe(true);
+    expect(res.sms?.sent).toBe(true);
+    expect(email.sent[0]!.to).toBe('cliente@example.com');
+    expect(email.sent[0]!.message.subject).toContain('R2N-2026-0002');
+    expect(sms.sent[0]!.to).toBe('+15140000000');
+    expect(prisma.rows.map((r) => r.dedupeKey)).toEqual([
+      'BOOKING_CONFIRMED:EMAIL:b-client-1',
+      'BOOKING_CONFIRMED:SMS:b-client-1',
+    ]);
+  });
+
+  it('records SUPPRESSED instead of faking a send when unconfigured', async () => {
+    const prisma = fakePrisma();
+    const svc = new NotificationService(prisma as never, {});
+    const res = await notifyCustomerBookingConfirmed(svc, {
+      bookingId: 'b-client-2', customerId: 'c2', email: 'a@example.com', phoneE164: null,
+      vars: { bookingNumber: 'R2N-2026-0003' },
+    });
+    expect(res.email).toEqual({ sent: false, reason: 'NOT_CONFIGURED' });
+    expect(res.sms).toBeNull();
     expect(prisma.rows[0]!.status).toBe('SUPPRESSED');
   });
 });
