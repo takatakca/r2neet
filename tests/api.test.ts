@@ -550,12 +550,12 @@ d('HTTP API', () => {
     const q = res.body.quote;
     // No $15/15% service discount (Matt 2026-12-19 06:23); client-supplied
     // products means no $12 products credit either:
-    //   20000 base + 2500 transport = 22500 taxable
-    //   GST 5% = 1125, QST 9.975% = 2244, total = 25869
-    expect(q.subtotalBeforeTaxCents).toBe(22500);
-    expect(q.taxLines[0].amountCents).toBe(1125);
-    expect(q.taxLines[1].amountCents).toBe(2244);
-    expect(q.grandTotalCents).toBe(25869);
+    //   21000 base (2 cleaners × 3 h × $35) + 2500 transport = 23500 taxable
+    //   GST 5% = 1175, QST 9.975% = 2344, total = 27019
+    expect(q.subtotalBeforeTaxCents).toBe(23500);
+    expect(q.taxLines[0].amountCents).toBe(1175);
+    expect(q.taxLines[1].amountCents).toBe(2344);
+    expect(q.grandTotalCents).toBe(27019);
     expect(q.warningCodes).not.toContain('NEW_CUSTOMER_ELIGIBILITY_UNVERIFIED');
   });
 
@@ -568,11 +568,11 @@ d('HTTP API', () => {
       gstCents: 0,
       qstCents: 0,
     });
-    expect(res.body.quote.grandTotalCents).toBe(25869);
+    expect(res.body.quote.grandTotalCents).toBe(27019);
     const persisted = await prisma.quote.findUniqueOrThrow({
       where: { id: res.body.quote.id },
     });
-    expect(persisted.grandTotalCents).toBe(25869);
+    expect(persisted.grandTotalCents).toBe(27019);
   });
 
   it('returns both visit sections for a recurring quote', async () => {
@@ -611,7 +611,7 @@ d('HTTP API', () => {
       data: { basePriceCents: 30000 },
     });
     const after = await prisma.quote.findUniqueOrThrow({ where: { id: res.body.quote.id } });
-    expect(after.grandTotalCents).toBe(25869);
+    expect(after.grandTotalCents).toBe(27019);
   });
 
   /* ---------------- availability ---------------- */
@@ -659,7 +659,7 @@ d('HTTP API', () => {
 
     expect(booking.status).toBe(201);
     expect(booking.body.booking.bookingNumber).toBe(`R2N-${YEAR}-000001`);
-    expect(booking.body.booking.grandTotalCents).toBe(25869);
+    expect(booking.body.booking.grandTotalCents).toBe(27019);
     expect(booking.body.booking.paymentStatus).toBe('NOT_COLLECTED');
     expect(booking.body.booking.crewSize).toBe(1); // base = 1 employee (2026-12-18 model)
 
@@ -773,6 +773,76 @@ d('HTTP API', () => {
     expect(await prisma.booking.count()).toBe(1);
   });
 
+  it('weekday promo: Monday quote, Tuesday hold reprices 409, Monday booking confirms client', async () => {
+    const cookie = await login('514 825 2825');
+    const addressId = await addressFor(cookie);
+    // Next Monday at least two days out, 10:00 America/Toronto; Tuesday after.
+    const cursor = new Date(Date.now() + 2 * 86400000);
+    while (cursor.getUTCDay() !== 1) cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const monday = localToUtc(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, cursor.getUTCDate(), 10 * 60);
+    const tuesday = new Date(monday.getTime() + 86400000);
+
+    const quote = await request(app)
+      .post('/api/v1/quotes')
+      .set('Cookie', cookie)
+      .send({
+        serviceOptionId: 'svc_basic_1x3',
+        frequency: 'ONE_TIME',
+        productSupplyOption: 'CLIENT_SUPPLIED',
+        distanceKm: 0,
+        startAt: monday.toISOString(),
+      });
+    expect(quote.status).toBe(200);
+    // 105 -20% + 25 = 109.00 pre-tax; GST/QST included = 125.32.
+    expect(quote.body.quote.grandTotalCents).toBe(12532);
+
+    const tueHold = await request(app)
+      .post('/api/v1/booking-holds')
+      .set('Cookie', cookie)
+      .send({ quoteId: quote.body.quote.id, startAt: tuesday.toISOString() });
+    expect(tueHold.status).toBe(201);
+    const mismatch = await request(app)
+      .post('/api/v1/bookings')
+      .set('Cookie', cookie)
+      .send({ holdId: tueHold.body.hold.id, quoteId: quote.body.quote.id, addressId });
+    expect(mismatch.status).toBe(409);
+    expect(mismatch.body.error.code).toBe('QUOTE_REPRICE_REQUIRED');
+    expect(await prisma.booking.count()).toBe(0);
+
+    const monHold = await request(app)
+      .post('/api/v1/booking-holds')
+      .set('Cookie', cookie)
+      .send({ quoteId: quote.body.quote.id, startAt: monday.toISOString() });
+    expect(monHold.status).toBe(201);
+    const booking = await request(app)
+      .post('/api/v1/bookings')
+      .set('Cookie', cookie)
+      .send({ holdId: monHold.body.hold.id, quoteId: quote.body.quote.id, addressId, paymentChoice: 'interac' });
+    expect(booking.status).toBe(201);
+    expect(booking.body.booking.grandTotalCents).toBe(12532);
+
+    // Owner alert + customer BOOKING_CONFIRMED email/SMS rows exist
+    // (SUPPRESSED when providers are unconfigured, never fake-sent).
+    const rows = await prisma.notification.findMany({
+      where: { bookingId: booking.body.booking.id },
+      orderBy: { dedupeKey: 'asc' },
+    });
+    expect(rows.map((r) => r.dedupeKey)).toEqual([
+      `BOOKING_CONFIRMED:EMAIL:${booking.body.booking.id}`,
+      `BOOKING_CONFIRMED:SMS:${booking.body.booking.id}`,
+      `OWNER_NEW_BOOKING:EMAIL:${booking.body.booking.id}`,
+    ]);
+  });
+
+  it('2h services are absent from the public catalogue', async () => {
+    const res = await request(app).get('/api/v1/services');
+    expect(res.status).toBe(200);
+    const ids = res.body.services.map((s: { id: string }) => s.id);
+    expect(ids).not.toContain('svc_basic_2x2');
+    expect(ids).not.toContain('svc_deep_2x2');
+    expect(ids).toContain('svc_basic_1x3');
+  });
+
   /* ---------------- integrations ---------------- */
 
   it('does not publish missing secret names on a public route', async () => {
@@ -812,20 +882,22 @@ d('production seed', () => {
       categories: await prisma.serviceCategory.count(),
     };
     expect(second).toEqual(first);
-    expect(first.services).toBe(11);
+    expect(first.services).toBe(13);
   });
 
   it('seeds the approved catalogue values exactly', async () => {
     await seed(prisma);
     const expected: Record<string, number | null> = {
-      svc_basic_1x3: 11000,
+      svc_basic_1x3: 10500,
+      svc_basic_1x4: 13500,
       svc_basic_2x2: 14000,
-      svc_basic_2x3: 20000,
-      svc_basic_2x4: 26000,
-      svc_deep_1x3: 11500,
-      svc_deep_2x2: 13000,
-      svc_deep_2x3: 23000,
-      svc_deep_2x4: 26000,
+      svc_basic_2x3: 21000,
+      svc_basic_2x4: 27000,
+      svc_deep_1x3: 13500,
+      svc_deep_1x4: 17500,
+      svc_deep_2x2: 18000,
+      svc_deep_2x3: 27000,
+      svc_deep_2x4: 35000,
       svc_move: 14000,
       svc_carpet: 19900,
       svc_window: null,
@@ -873,20 +945,20 @@ d('production seed', () => {
 });
 
 /**
- * The $258.69 fixture, documented.
+ * The $270.19 fixture, documented.
  *
- * Basic Cleaning — 2 Cleaners × 3 Hours, one-time, client supplies products,
- * 12 km (inside the 20 km allowance, so no distance surcharge):
+ * Basic Cleaning — 2 Cleaners × 3 Hours ($35/h), one-time, client supplies
+ * products, 12 km (inside the 20 km allowance, so no distance surcharge):
  *
- *   base service          20000
+ *   base service          21000
  *   products (client)         0
  *   transportation         2500
  *   ------------------------------
- *   taxable subtotal      22500
- *   GST  5%                1125
- *   QST  9.975%            2244   (22500 × 9.975% = 2244.375 → half-up)
+ *   taxable subtotal      23500
+ *   GST  5%                1175
+ *   QST  9.975%            2344   (23500 × 9.975% = 2344.125 → half-up)
  *   ------------------------------
- *   grand total           25869   = $258.69
+ *   grand total           27019   = $270.19
  *
  * Verified against the authoritative engine, not hand-computed — the HTTP
  * quote test above asserts every one of these numbers through the API.

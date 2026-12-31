@@ -25,8 +25,10 @@ import { FREQUENCY_RULES } from '../data/config.js';
 import {
   findAvailableSlots,
   localToUtc,
+  localWeekday,
   verifySlotStillOpen,
 } from '../scheduling/availability.js';
+import { PROMOTIONS } from '../data/promotions.js';
 import { BookingService, BookingError } from '../booking/booking.js';
 import {
   PrismaSchedulingRepo,
@@ -95,6 +97,7 @@ import {
   HttpEmailProvider,
   TwilioSmsProvider,
   notifyOwnerNewBooking,
+  notifyCustomerBookingConfirmed,
 } from '../notifications/notification-service.js';
 
 /**
@@ -2120,6 +2123,7 @@ export function createApi(deps: ApiDeps) {
           extraCleaner: input.extraCleaner === true,
           promotionCode: input.promotionCode ?? null,
           eligibility: GUEST,
+          startAt: (input.startAt as string | undefined) ?? null,
         });
       } catch (e) {
         throw new ApiError(400, 'VALIDATION_ERROR', (e as Error).message);
@@ -2154,6 +2158,7 @@ export function createApi(deps: ApiDeps) {
             addOns: input.addOns ?? [],
             extraCleaner: input.extraCleaner === true,
             promotionCode: input.promotionCode ?? null,
+            startAt: input.startAt ?? null,
           } as never,
           firstVisit: (quote.firstVisit ?? null) as never,
           subsequentVisitPreview: (quote.subsequentVisitPricingPreview ??
@@ -2210,7 +2215,7 @@ export function createApi(deps: ApiDeps) {
       const serviceOptionId = String(req.query.serviceOptionId ?? '');
       const date = String(req.query.date ?? '');
       const service = SERVICES.find((s) => s.id === serviceOptionId);
-      if (!service)
+      if (!service || !service.active || !service.publiclyBookable)
         throw new ApiError(404, 'VALIDATION_ERROR', 'Unknown service.');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         throw new ApiError(400, 'VALIDATION_ERROR', 'Use date=YYYY-MM-DD.');
@@ -2410,7 +2415,13 @@ export function createApi(deps: ApiDeps) {
 
       const quoteRow = await prisma.quote.findUnique({
         where: { id: input.quoteId },
-        select: { requestSnapshot: true, priceSnapshot: true },
+        select: {
+          requestSnapshot: true,
+          priceSnapshot: true,
+          serviceOptionId: true,
+          frequency: true,
+          grandTotalCents: true,
+        },
       });
       // First-service products credit (Matt 2026-12-19 06:23): $12 toward
       // products, once per customer. Guest quotes apply it provisionally;
@@ -2421,6 +2432,53 @@ export function createApi(deps: ApiDeps) {
           snapshot?: { promotionApplied?: { id: string; code: string; amountCents: number } | null };
         } | null
       )?.snapshot?.promotionApplied ?? null;
+      // Weekday promotions (Matt 2026-12-27) price from the visit day. If
+      // the held slot is not the day the quote was priced for, the total
+      // the customer saw is no longer the total for this visit: refuse and
+      // make them re-price, never silently charge a different amount.
+      const quoteStartAt = (
+        quoteRow?.requestSnapshot as { startAt?: string | null } | null
+      )?.startAt;
+      const appliedPromo = promotionApplied
+        ? PROMOTIONS.find((promo) => promo.code === promotionApplied.code)
+        : undefined;
+      const holdWeekday = localWeekday(hold.startAt);
+      let dayMismatch =
+        appliedPromo?.eligibleWeekdays != null &&
+        !appliedPromo.eligibleWeekdays.includes(holdWeekday);
+      if (!dayMismatch && quoteStartAt && quoteRow) {
+        const snap = (quoteRow.requestSnapshot ?? {}) as {
+          productSupplyOption?: string | null;
+          distanceKm?: number;
+          addOns?: { id: string; quantity: number }[];
+          extraCleaner?: boolean;
+          promotionCode?: string | null;
+        };
+        try {
+          const repriced = createQuote({
+            serviceOptionId: quoteRow.serviceOptionId,
+            frequency: quoteRow.frequency as CleaningFrequency,
+            productSupplyOption: (snap.productSupplyOption ?? undefined) as
+              ProductSupplyType | undefined,
+            transport: { distanceKm: snap.distanceKm ?? 0 },
+            addOns: snap.addOns ?? [],
+            extraCleaner: snap.extraCleaner === true,
+            promotionCode: snap.promotionCode ?? null,
+            eligibility: GUEST,
+            startAt: hold.startAt,
+          });
+          dayMismatch = repriced.grandTotalCents !== quoteRow.grandTotalCents;
+        } catch {
+          dayMismatch = true;
+        }
+      }
+      if (dayMismatch) {
+        throw new ApiError(
+          409,
+          'QUOTE_REPRICE_REQUIRED',
+          'The price depends on the visit day. Refresh your price for this date to continue.',
+        );
+      }
       const claims = new PromotionClaimService(prisma, now);
       let productsClaim: { id: string } | null = null;
       if (promotionApplied?.code === 'BIENVENUE12') {
@@ -2472,42 +2530,79 @@ export function createApi(deps: ApiDeps) {
 
       // Owner order 2026-12-18: Matt is pinged (email, plus SMS when a
       // number is configured) on every new booking; the managing stays on
-      // our side. A failed/unconfigured alert is recorded SUPPRESSED/FAILED
-      // by the notification service and never fails the customer's booking.
+      // our side. Matt 2026-12-27: the customer also gets a BOOKING_CONFIRMED
+      // email + SMS. A failed/unconfigured alert is recorded
+      // SUPPRESSED/FAILED by the notification service and never fails the
+      // customer's booking; owner and customer alerts are independent.
       try {
         const customer = await prisma.customer.findUnique({
           where: { id: customerId },
           include: { phones: true },
         });
         const hours = Math.round(((service.appointmentDurationMinutes ?? (booking.endUtc.getTime() - booking.startUtc.getTime()) / 60000) / 60) * 10) / 10;
-        await notifyOwnerNewBooking(notifications, {
-          bookingId: booking.id,
-          vars: {
-            bookingNumber: booking.bookingNumber,
-            service: `${service.name.fr} — ${hours} h (équipe interne prévue : ${effectiveService.requiredStaffCount}${extraCleaner ? ', 2e employé pris par le client' : ''})`,
-            when: new Intl.DateTimeFormat('fr-CA', {
-              timeZone: 'America/Toronto',
-              dateStyle: 'full',
-              timeStyle: 'short',
-            }).format(booking.startUtc),
-            address: [address.unit, address.formattedAddress].filter(Boolean).join(', '),
-            customer: [
-              [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || 'Client',
-              customer?.email,
-              customer?.phones[0]?.phoneE164,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            amount: `${(booking.grandTotalCents / 100).toFixed(2)} $ CAD`,
-            payment:
-              input.paymentChoice === 'interac'
-                ? 'Virement Interac en attente'
-                : 'Carte (Stripe) / paiement plus tard — aucun montant collecté à la réservation',
-          },
-        });
+        const whenFr = new Intl.DateTimeFormat('fr-CA', {
+          timeZone: 'America/Toronto',
+          dateStyle: 'full',
+          timeStyle: 'short',
+        }).format(booking.startUtc);
+        const addressText = [address.unit, address.formattedAddress]
+          .filter(Boolean)
+          .join(', ');
+        const amountText = `${(booking.grandTotalCents / 100).toFixed(2)} $ CAD`;
+        try {
+          await notifyOwnerNewBooking(notifications, {
+            bookingId: booking.id,
+            vars: {
+              bookingNumber: booking.bookingNumber,
+              service: `${service.name.fr} — ${hours} h (équipe interne prévue : ${effectiveService.requiredStaffCount}${extraCleaner ? ', 2e employé pris par le client' : ''})`,
+              when: whenFr,
+              address: addressText,
+              customer: [
+                [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || 'Client',
+                customer?.email,
+                customer?.phones[0]?.phoneE164,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              amount: amountText,
+              payment:
+                input.paymentChoice === 'interac'
+                  ? 'Virement Interac en attente'
+                  : 'Carte (Stripe) / paiement plus tard — aucun montant collecté à la réservation',
+            },
+          });
+        } catch {
+          // Owner alerting must never break a confirmed booking.
+        }
+        try {
+          const locale = customer?.preferredLocale === 'en' ? 'en' : 'fr';
+          await notifyCustomerBookingConfirmed(notifications, {
+            bookingId: booking.id,
+            customerId,
+            email: customer?.email ?? null,
+            phoneE164: customer?.phones[0]?.phoneE164 ?? null,
+            locale,
+            vars: {
+              firstName: customer?.firstName ?? null,
+              bookingNumber: booking.bookingNumber,
+              when:
+                locale === 'en'
+                  ? new Intl.DateTimeFormat('en-CA', {
+                      timeZone: 'America/Toronto',
+                      dateStyle: 'full',
+                      timeStyle: 'short',
+                    }).format(booking.startUtc)
+                  : whenFr,
+              address: addressText,
+              amount: amountText,
+            },
+          });
+        } catch {
+          // Customer confirmation must never break a confirmed booking;
+          // the notification row is the evidence, not a 500.
+        }
       } catch {
-        // Alerting must never break a confirmed booking; the notification
-        // row (or its absence in logs) is the evidence, not a 500.
+        // Alerting must never break a confirmed booking.
       }
 
       const body = { booking: publicBooking(booking) };

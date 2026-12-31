@@ -21,6 +21,7 @@ import { getAddOn, getService, PRODUCT_OPTIONS } from '../data/catalogue.js';
 import { PROMOTIONS } from '../data/promotions.js';
 import { GUEST, resolveDiscount, resolveProductsCredit, type CustomerEligibility } from './discounts.js';
 import { calculateTax } from './tax.js';
+import { localWeekday } from '../scheduling/availability.js';
 
 /**
  * THE authoritative pricing engine.
@@ -55,6 +56,12 @@ export interface QuoteRequest {
   promotionCode?: string | null;
   eligibility?: CustomerEligibility;
   now?: Date;
+  /**
+   * Visit start (ISO string or Date). Weekday promotions (Mon/Wed/Sun,
+   * America/Toronto) price from this day; without it no weekday promotion
+   * applies, so a generic quote never promises a day-bound discount.
+   */
+  startAt?: string | Date | null;
 }
 
 /** Owner pricing decision 2026-12-18: second employee Basic +$35/h, Deep +$45/h. */
@@ -172,6 +179,27 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     (p) => !request.promotionCode || p.code === request.promotionCode || p.active,
   );
 
+  const serviceStartAt = request.startAt ? new Date(request.startAt) : null;
+  if (serviceStartAt && Number.isNaN(serviceStartAt.getTime())) {
+    throw new ValidationError('startAt must be a valid date/time');
+  }
+  const serviceWeekday = serviceStartAt ? localWeekday(serviceStartAt) : null;
+
+  // Products credit is resolved BEFORE the service discount: a weekday
+  // promotion (Matt 2026-12-27, non-cumulable) must beat frequency + this
+  // credit combined to apply, and then suppresses the credit entirely.
+  const productOption = productSelection ? PRODUCT_OPTIONS[productSelection] : null;
+  const rawProductsCredit = productOption
+    ? resolveProductsCredit({
+        service,
+        promotions: activePromotions,
+        eligibility,
+        productChargeCents: productOption.amountCents,
+        couponCode: request.promotionCode,
+        serviceWeekday,
+      })
+    : { promotion: null as Promotion | null, amountCents: 0, provisional: false };
+
   const firstVisitResolution = resolveDiscount({
     service,
     baseServiceCents,
@@ -181,7 +209,12 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
     eligibility,
     couponCode: request.promotionCode,
     isFirstVisit: true,
+    serviceWeekday,
+    competingProductsCreditCents: rawProductsCredit.amountCents,
   });
+  const productsCredit = firstVisitResolution.suppressProductsCredit
+    ? { promotion: null as Promotion | null, amountCents: 0, provisional: false }
+    : rawProductsCredit;
 
   const isRecurring = request.frequency !== CleaningFrequency.ONE_TIME;
 
@@ -197,6 +230,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
         eligibility,
         couponCode: request.promotionCode,
         isFirstVisit: false,
+        serviceWeekday,
       })
     : null;
 
@@ -272,10 +306,7 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
   // Products — per visit. First service: R2NETTE supplies the products with
   // a $12 credit toward this line ($13.80 value with GST/QST, Matt
   // 2026-12-19 06:23). No $15 / 15% discount on the cleaning itself.
-  let productOption = null;
-  let productsCredit = { promotion: null as Promotion | null, amountCents: 0, provisional: false };
-  if (productSelection) {
-    productOption = PRODUCT_OPTIONS[productSelection];
+  if (productSelection && productOption) {
     lines.push({
       type: QuoteLineType.PRODUCTS,
       code: productSelection,
@@ -286,13 +317,6 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
       taxable: productOption.taxable,
       discountEligible: false,
       meta: { jobSheetLabel: productOption.jobSheetLabel },
-    });
-    productsCredit = resolveProductsCredit({
-      service,
-      promotions: activePromotions,
-      eligibility,
-      productChargeCents: productOption.amountCents,
-      couponCode: request.promotionCode,
     });
     if (productsCredit.promotion && productsCredit.amountCents > 0) {
       lines.push({
@@ -418,6 +442,8 @@ export function createQuote(request: QuoteRequest, tables: EngineTables = DEFAUL
             amountCents: firstVisitResolution.promotionDiscountCents,
           }
         : null,
+    serviceStartAt: serviceStartAt ? serviceStartAt.toISOString() : null,
+    serviceWeekday,
     taxRates: tables.taxRules
       .filter((r) => r.active)
       .map((r) => ({ code: r.code, rate: r.rate, compounding: r.compounding })),

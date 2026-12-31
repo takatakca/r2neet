@@ -383,7 +383,7 @@ function serviceDisplayName(s: ServiceOption): string {
 
 /**
  * One client option per duration. Where a duration existed at two crew
- * sizes (3 h: 1 cleaner $110 / 2 cleaners $200 Basic), the client sees the
+ * sizes (3 h: 1 cleaner $105 / 2 cleaners $210 Basic), the client sees the
  * duration once at the existing 1-cleaner price; dispatch decides crew.
  * Matt 2026-12-19 removed the 2-hour Basic/Deep choice: 3 h and 4 h only.
  */
@@ -464,7 +464,10 @@ function serviceOptionsHtml(familyId: string): string {
           <span class="opt-p">${price}</span></button>`;
       })
       .join('') +
-    '</div>'
+    '</div>' +
+    (familyId === 'cat_basic' || familyId === 'cat_deep'
+      ? `<p class="pricing-note">${esc(t('pricing.note'))}</p>`
+      : '')
   );
 }
 
@@ -837,6 +840,7 @@ async function refreshQuote(): Promise<void> {
         addOns: selectedAddOns(),
         extraCleaner: S.extraCleaner === true,
         promotionCode: promo15Code() ?? undefined,
+        startAt: S.slotStartAt ?? undefined,
       });
       if (seq !== quoteSeq) return;
       quote = res.quote;
@@ -879,7 +883,7 @@ function renderLedger(): void {
     // Lines cascade in rather than appearing as a block.
     h += `<div class="ln${save ? ' save' : ''}${l.subtotalCents === 0 ? ' mut' : ''}"
       style="animation-delay:${row++ * 45}ms">
-      <span class="l">${esc(l.type === 'SERVICE' && svc() ? serviceDisplayName(svc()!) : l.code === 'extra-cleaner' ? t('extra.line', { h: l.quantity ?? '' }) : l.description)}</span>
+      <span class="l">${esc(l.type === 'SERVICE' && svc() ? serviceDisplayName(svc()!) : l.code === 'extra-cleaner' ? t('extra.line', { h: l.quantity ?? '' }) : l.code && ['LUNDI20', 'MERCREDI15', 'DIMANCHE5'].includes(l.code) ? t('promoWeek.' + l.code) : l.description)}</span>
       <span class="v">${formatMoney(l.subtotalCents, locale)}</span></div>`;
   }
   h += `<div class="ln rule mut"><span class="l">${esc(t('ledger.subtotal'))}</span>
@@ -1606,7 +1610,7 @@ async function goNext(): Promise<boolean> {
       location.assign('/login?returnTo=%2F%23book');
       return false;
     }
-    if (!quote) await refreshQuote();
+    if (!quote || quote.snapshot?.serviceStartAt !== S.slotStartAt) await refreshQuote();
     if (!quote || !S.slotStartAt) return false;
     toast(t('hold.reserving'));
     try {
@@ -2384,7 +2388,13 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
 
   'pick-day': (el) => {
     selectedDay = el.dataset.day!;
-
+    // Weekday promotions price from the visit day: a slot from another
+    // day no longer matches the quote, so clear it and re-price.
+    if (S.slotStartAt && torontoDateKey(new Date(S.slotStartAt)) !== selectedDay) {
+      S.slotStartAt = null;
+      saveDraft(S);
+      void refreshQuote();
+    }
     renderDays();
 
     void loadSlots();
@@ -2397,6 +2407,8 @@ const ACTIONS: Record<string, (el: HTMLElement) => void | Promise<void>> = {
     document.querySelectorAll<HTMLElement>('[data-action="pick-slot"]').forEach((b) =>
       b.setAttribute('aria-pressed', String(b.dataset.slot === S.slotStartAt)));
     render();
+    // Re-price for this visit day (weekday promotion) before Continue.
+    void refreshQuote();
   },
 
   'back-to-slots': () => {
