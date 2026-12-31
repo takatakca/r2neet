@@ -1,5 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { ReviewService } from '../reviews/review-service.js';
 import { CallbackService, type VoiceProvider } from '../callbacks/callback-service.js';
 import { integrationStatus } from '../data/repositories.js';
@@ -487,6 +487,37 @@ export function createOpsApi(deps: OpsDeps) {
   );
 
   /** Admin status advance, same forward-only ladder the crew app uses. */
+  // A stale request must neither overwrite a newer status nor append a second event.
+  async function advanceStatus(id: string, from: string, to: string, staffId?: string) {
+    return prisma.$transaction(async (tx) => {
+      const changed = await tx.booking.updateMany({
+        where: {
+          id, status: from,
+          ...(staffId === undefined ? {} : { staff: { some: { staffId } } }),
+        },
+        data: { status: to },
+      });
+      if (changed.count !== 1) return false;
+      // The update owns the booking lock. A fresh read sees any earlier committed edit.
+      // Throwing rolls the status back before any history event can be appended.
+      if (to === 'COMPLETED' && await tx.bookingTask.findFirst({
+        where: { bookingId: id, required: true, completedAt: null },
+        select: { id: true },
+      })) {
+        throw new AuthError('Complete required tasks first.', 'CHECKLIST_INCOMPLETE', 409);
+      }
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: id, status: to,
+          ...(staffId === undefined
+            ? { actor: 'DISPATCH', reason: 'Admin Today' }
+            : { actor: `STAFF:${staffId}` }),
+        },
+      });
+      return true;
+    });
+  }
+
   const ADMIN_TRANSITIONS: Record<string, string[]> = {
     CONFIRMED: ['EN_ROUTE'],
     ASSIGNED: ['EN_ROUTE'],
@@ -494,6 +525,89 @@ export function createOpsApi(deps: OpsDeps) {
     ARRIVED: ['IN_PROGRESS'],
     IN_PROGRESS: ['COMPLETED'],
   };
+  // Serialize checklist edits on the same parent row locked by the status update.
+  async function editableJob(tx: Prisma.TransactionClient, id: string, staffId?: string) {
+    const [job] = await tx.$queryRaw<{ status: string }[]>
+      `SELECT "status" FROM "Booking" WHERE "id" = ${id} FOR UPDATE`;
+    if (!job) throw new AuthError('Booking not found.', 'NOT_FOUND', 404);
+    if (staffId !== undefined) {
+      const assigned = await tx.bookingStaff.findFirst({ where: { bookingId: id, staffId } });
+      if (!assigned) throw new AuthError('This job is not yours.', 'NOT_ASSIGNED', 403);
+    }
+    if (!Object.hasOwn(ADMIN_TRANSITIONS, job.status)) {
+      throw new AuthError('This checklist is locked.', 'CHECKLIST_LOCKED', 409);
+    }
+  }
+
+  app.post('/api/v1/admin/bookings/:id/checklist', wrap(async (req, res) => {
+    requirePermission(req, 'dispatch.assign');
+    const bookingId = String(req.params.id);
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+    const required = req.body?.required === undefined ? true : req.body.required;
+    if (!label || label.length > 200 || label.includes('\0') || typeof required !== 'boolean') {
+      throw new AuthError('Invalid checklist item.', 'VALIDATION_ERROR', 400);
+    }
+    const task = await prisma.$transaction(async (tx) => {
+      await editableJob(tx, bookingId);
+      return tx.bookingTask.create({ data: { bookingId, label, required } });
+    });
+    res.status(201).json(task);
+  }));
+
+  for (const route of ['admin/bookings', 'crew/jobs'] as const) {
+    const path = `/api/v1/${route}/:id/checklist`;
+    function checklistStaff(req: Request, write: boolean) {
+      if (route === 'admin/bookings') {
+        requirePermission(req, write ? 'dispatch.assign' : 'dispatch.view');
+        return undefined;
+      }
+      const { staffId } = requirePermission(req, 'crew.ownJobs');
+      if (!staffId) throw new AuthError('Staff assignment required.', 'NOT_ASSIGNED', 403);
+      return staffId;
+    }
+
+    app.get(path, wrap(async (req, res) => {
+      const staffId = checklistStaff(req, false);
+      const job = await prisma.booking.findFirst({
+        where: {
+          id: String(req.params.id),
+          ...(staffId === undefined ? {} : { staff: { some: { staffId } } }),
+        },
+        select: { tasks: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+      });
+      if (!job) throw new AuthError('Booking not found.', 'NOT_FOUND', 404);
+      res.set('Cache-Control', 'private, no-store').json(job);
+    }));
+
+    app.patch(path + '/:taskId', wrap(async (req, res) => {
+      const staffId = checklistStaff(req, true);
+      const bookingId = String(req.params.id);
+      const id = String(req.params.taskId);
+      const completed = req.body?.completed;
+      const expectedVersion = req.body?.expectedVersion;
+      if (typeof completed !== 'boolean' || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+        throw new AuthError('Expected a completion flag and task version.', 'VALIDATION_ERROR', 400);
+      }
+      const task = await prisma.$transaction(async (tx) => {
+        await editableJob(tx, bookingId, staffId);
+        const current = await tx.bookingTask.findUnique({ where: { id, bookingId } });
+        if (!current) throw new AuthError('Task not found.', 'NOT_FOUND', 404);
+        const unchanged = Boolean(current.completedAt) === completed;
+        // A lost response can be retried once the desired state has been saved.
+        // Older requests must not undo a later correction, even after two toggles.
+        if (unchanged && expectedVersion === current.version - 1) return current;
+        if (expectedVersion !== current.version) {
+          throw new AuthError('Reload the task before editing.', 'TASK_VERSION_CONFLICT', 409);
+        }
+        if (unchanged) return current;
+        return tx.bookingTask.update({
+          where: { id, bookingId }, data: { completedAt: completed ? now() : null, version: { increment: 1 } },
+        });
+      });
+      res.json(task);
+    }));
+  }
+
   app.post(
     '/api/v1/admin/bookings/:id/status',
     wrap(async (req, res) => {
@@ -508,10 +622,12 @@ export function createOpsApi(deps: OpsDeps) {
         });
         return;
       }
-      await prisma.booking.update({ where: { id }, data: { status: to } });
-      await prisma.bookingStatusHistory.create({
-        data: { bookingId: id, status: to, actor: 'DISPATCH', reason: 'Admin Today' },
-      });
+      if (!(await advanceStatus(id, booking.status, to))) {
+        res.status(409).json({
+          error: { code: 'INVALID_TRANSITION', message: 'Job changed. Refresh and try again.' },
+        });
+        return;
+      }
       res.json({ status: to });
     }),
   );
@@ -1349,10 +1465,12 @@ export function createOpsApi(deps: OpsDeps) {
         });
         return;
       }
-      await prisma.booking.update({ where: { id }, data: { status: to } });
-      await prisma.bookingStatusHistory.create({
-        data: { bookingId: id, status: to, actor: `STAFF:${staffId}` },
-      });
+      if (!(await advanceStatus(id, booking.status, to, staffId))) {
+        res.status(409).json({
+          error: { code: 'INVALID_TRANSITION', message: 'Job changed. Refresh and try again.' },
+        });
+        return;
+      }
       res.json({ status: to });
     }),
   );

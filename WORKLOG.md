@@ -3,6 +3,14 @@
 - 2026-12-27 | Taktak | fix/prix-horaire-35-45-20261227 → PR | active | Matt 10:53 EST: prix horaire base 35 $/h, grand ménage 45 $/h, 3 h, 5 $ de rabais sur le 4 heures (total) (base 3 h 105 $/4 h 135 $, grand 3 h 135 $/4 h 175 $, avant taxes; options 1 personne 3 h/4 h ajoutées, 2 personnes = 2×); promos semaine/fréquence non cumulables sur nouvelles bases, crédit 12 $/13,80 $ inchangé; PR #107 HOLD intouchée, rollback 372379b7 | tests locaux 1069/1069 + tsc + builds → PR → CI verte → merge → déploiement unique → preuve live totaux + réservation TEST annulée
 - 2026-12-27 | Taktak | fix/promo-semaine-non-cumulable-20261227 → PR #108 | done, fusionné 372379b7, déployé (CI main 52132480943 + Deploy 52132743793 verts) | Matt 10:31-10:36 EST: promos lundi -20/mercredi -15/dimanche -5 non cumulables, confirmation client, 2h fermé, layout hero/booking/3 étapes rien enlevé; preuve live healthz 200, 2h absent /services, quotes dimanche 148,90/lundi 129,92/mercredi 136,25 (anciens prix, remplacés par prix horaire 10:53) | prix horaire Matt 10:53 dans la branche suivante
 
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 → PR #107 | done | #74 offline pending edits, Chromium restart and race passed, 1083 Vitest and 36 Python passed | verify CI and local recovery with API
+
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 → PR #107 | done | #74 versioned checklist writes and conflict refresh, 1077 Vitest and 36 Python tests passed | verify CI and two-device behavior
+
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 → PR #107 | done | #74 checklist API and completion guard, 1069 Vitest and 36 Python tests passed | verify CI and release gates
+
+- 2026-12-26 | ChatGPT Astra | fix/r2neet-74-atomic-status-history-20261226 | done | #74 atomic status and history on both routes, tested locally | checklist implemented above
+
 - 2026-12-25 | Codex / TAKATAK | docs/c3-105-deployed-20261225 → PR #106 | recette PostgreSQL isolée | limiter l’annulation récurrente au jour local et à la filiation vérifiée, sérialiser le worker et le saut | vérifier la CI de la tête exacte avant décision de fusion
 
 - 2026-12-25 | Claude Sonnet 5.6, lane C3 | fix/reject-past-booking-times-20261225 → PR #105 | done | Refuser une heure passée au report et à la réservation temporaire; heure illisible = 400 au lieu de 500 | Fusionné 56f686b1, déployé et vérifié (Deploy 51852524193). Suite : skipOccurrence, à prouver par test

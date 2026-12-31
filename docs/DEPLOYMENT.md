@@ -1,5 +1,9 @@
 # R2NETTE — Verified production and deployment runbook
 
+## 2026-12-26 — #74 — ChatGPT Astra / MATT
+
+PR #107 adds 20261226185000_booking_tasks and 20261226190000_booking_task_version. Apply both before serving the new API. Avoid mixed writers. Each PATCH must carry the observed version. Keep the table on application rollback. Older code cannot enforce required tasks, so pause task edits and completion during a rollback and reconcile pending tasks before resuming. Verify the target, previous image and exclusive deployment slot before rollout. Verify the served SHA against main afterwards.
+
 ## 2026-12-05 — Codex coordination : reprise Facebook qualifiée
 
 Correctif de la PR #69 sur `codex/facebook-durable-20261205` : reprise durable, réservation PostgreSQL avant réponse, accusés incertains conservés, lectures Lead Ads bornées et protégées contre les anciens workers, lots complets et dates vérifiées. Revue indépendante terminée; **959/959 tests sur PostgreSQL 17.11, zéro ignoré, 34/34 invariants**, seuils de couverture, typage, builds et concordance migrations/schéma réussis. [Preuves et limites](FACEBOOK-RELIABILITY-2026-12-05.md).
